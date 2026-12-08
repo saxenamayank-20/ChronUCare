@@ -211,3 +211,32 @@ def test_medicine_end_date_can_be_cleared(client):
     assert m["end_date"] == "2099-01-31"
     cleared = client.patch(f"/me/medicines/{m['id']}", json={"end_date": None, "dose": None}, headers=h).json()
     assert cleared["end_date"] is None and cleared["dose"] == "9 mg"
+
+
+# removing a patient takes all their data with it, frees their upcoming slot, and leaves everyone else alone
+def test_remove_patient_script(client):
+    from scripts.remove_patient import remove
+
+    h = _register(client, "leavingpatient")
+    client.post("/entry/save", json={"date": date.today().isoformat(), "stool_count": 2}, headers=h)
+    client.post("/me/medicines", json={"name": "Mesalamine", "dose": "400 mg", "slots": ["morning"]}, headers=h)
+    files = {"file": ("cbc.pdf", _pdf("Haemoglobin 11.2 g/dL"), "application/pdf")}
+    doc = client.post("/me/documents", files=files, data={"kind": "report", "title": "CBC"}, headers=h).json()
+    _, dr_id = _doctor(client, 4)
+    slot = client.get(f"/doctors/{dr_id}/slots", headers=h).json()[0]
+    client.post("/appointments", json={"slot_id": slot["id"], "consent_share": True}, headers=h)
+
+    assert remove("leavingpatient", really=False)  # preview only
+    assert client.get("/me/settings", headers=h).status_code == 200
+    assert remove("leavingpatient", really=True)
+
+    assert client.get("/me/settings", headers=h).status_code == 401  # their login is gone too
+    with get_conn() as conn:
+        pid_rows = conn.execute("SELECT id FROM patients WHERE username = 'leavingpatient'").fetchall()
+        free = conn.execute("SELECT booked FROM slots WHERE id = ?", (slot["id"],)).fetchone()
+        orphans = conn.execute("SELECT COUNT(*) AS n FROM documents WHERE id = ?", (doc["id"],)).fetchone()
+    assert pid_rows == [] and free is not None and free["booked"] == 0 and orphans is not None and orphans["n"] == 0
+    # the demo patient is untouched
+    r = client.post("/auth/patient/login", json={"username": "aarav", "password": PATIENT_PASSWORD})
+    assert r.status_code == 200
+    assert not remove("nobody-by-this-name", really=True)

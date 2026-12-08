@@ -39,6 +39,10 @@ uv run alembic check                                                 # does the 
 
 Read every generated migration before committing it.
 
+To delete a patient and everything about them (a demo account, or a patient asking for their account to be
+deleted): `uv run python scripts/remove_patient.py <username>` shows what would go, add `--yes` to delete.
+It works on whatever `DATABASE_URL` points at.
+
 ## Checks
 
 ```

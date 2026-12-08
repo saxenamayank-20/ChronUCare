@@ -16,7 +16,6 @@ CITY = "Jabalpur"
 # name, phone, email, area, lat, lon, username, flare (True = flare building over the last week)
 PATIENTS = [
     ("Aarav (demo patient)", "9000000000", "demo@example.com", "Napier Town", 23.1680, 79.9330, "aarav", True),
-    ("Priya (demo patient)", "9000000001", "priya@example.com", "Vijay Nagar", 23.1940, 79.9070, "priya", False),
 ]
 # same easy password for every demo account - which is why the server only seeds when SEED_DEMO says so
 PATIENT_PASSWORD = "patient123"
@@ -40,9 +39,6 @@ PAST_VISITS = [
     (1, 150, 1, "10:30", "Diagnosis follow-up after colonoscopy"),
     (1, 95, 9, "17:00", "Diet advice for Crohn's"),
     (1, 40, 1, "11:00", "Routine review, blood test results"),
-    (2, 170, 6, "10:00", "Stomach pain and loose motions for 2 weeks"),
-    (2, 120, 3, "11:30", "Referred for IBD check-up"),
-    (2, 60, 3, "17:30", "Medicine review, mild flare"),
 ]
 
 
