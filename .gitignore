@@ -1,0 +1,26 @@
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# secrets - never commit real keys or passwords (copy .env.example to .env instead)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# patient data - the database and uploaded reports stay on the machine
+*.db
+*.db-journal
+*.sqlite3
+backend/data/uploads/*
+!backend/data/uploads/.gitkeep
+
+# misc
+screenshots.zip
+.DS_Store
+.vscode/
+.idea/

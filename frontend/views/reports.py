@@ -1,0 +1,166 @@
+# reports & prescriptions: upload a photo or PDF, the text is read automatically (OCR), lab values go to
+# My Trends, and the patient decides which documents their doctors can see.
+from datetime import date
+from html import escape
+
+import streamlit as st
+
+from frontend.components.layout import go
+from frontend.i18n import t
+from frontend.services import api_client as api
+from frontend.services.api_client import ApiError
+
+KINDS = ["prescription", "report", "scan", "other"]
+FILTERS = {"rf_all": None, "rf_presc": "prescription", "rf_reports": "report", "rf_scans": "scan", "rf_other": "other"}
+
+CSS = """
+<style>
+.cu-doc-meta { font-size: 13px; color: var(--muted); }
+.cu-pill { display: inline-block; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+  margin-left: 6px; }
+.cu-pill.on { background: var(--accent-soft); color: var(--accent); }
+.cu-pill.off { background: #F1F0EC; color: var(--muted); }
+</style>
+"""
+
+
+def _kind(k):
+    return t(f"k_{k}")
+
+
+def _upload():
+    with st.form("upload_doc", clear_on_submit=True):
+        st.markdown(f"**{t('rp_add')}**")
+        f = st.file_uploader(t("rp_file"), type=["jpg", "jpeg", "png", "webp", "pdf"])
+        c1, c2, c3 = st.columns([1.2, 1.6, 1])
+        kind = c1.selectbox(t("rp_type"), KINDS, format_func=_kind)
+        title = c2.text_input(t("rp_name"), placeholder=t("rp_name_ph"))
+        doc_date = c3.date_input(t("rp_date"), value=date.today(), max_value=date.today())
+        shared = st.checkbox(t("rp_share"), value=True)
+        submitted = st.form_submit_button(t("rp_upload"), type="primary")
+    if not submitted:
+        return
+    if not f:
+        st.warning(t("rp_choose"))
+        return
+    with st.spinner(t("rp_reading")):
+        try:
+            d = api.post_file("/me/documents", f.name, f.getvalue(), f.type or "application/octet-stream",
+                              {"kind": kind, "title": title, "doc_date": doc_date.isoformat(),
+                               "shared": str(shared).lower()})
+            n_values = sum(v["document_id"] == d["id"] for v in api.get("/me/labs")["values"])
+        except ApiError as e:
+            st.error(str(e))
+            return
+    if d["kind"] == "prescription" and d["ocr_status"] == "ok":
+        try:
+            n_meds = len(api.get(f"/me/medicines/suggest/{d['id']}")["suggestions"])
+        except ApiError:
+            n_meds = 0
+        if n_meds:
+            st.session_state.rx_prompt = (d["id"], n_meds)
+    if d["ocr_status"] == "ok":
+        st.success(t("rp_ok", title=d["title"]) + (" " + t("rp_ok_values", n=n_values) if n_values else ""))
+    else:
+        st.warning(t("rp_empty", title=d["title"]))
+    st.session_state.open_doc = d["id"]
+
+
+def _reminders_button(doc_id, key):
+    if st.button(t("rp_meds_go"), key=key, type="primary"):
+        st.session_state.med_doc = doc_id
+        st.session_state.rx_prompt = None
+        go("medicines")
+
+
+def _doc(d: dict, labs: dict, lab_values: list[dict]):
+    pill = (f'<span class="cu-pill on">{escape(t("rp_visible"))}</span>' if d["shared"]
+            else f'<span class="cu-pill off">{escape(t("rp_only_me"))}</span>')
+    with st.expander(f"{_kind(d['kind']).split(' ', 1)[0]} {d['title']} · {d['doc_date']}",
+                     expanded=st.session_state.get("open_doc") == d["id"]):
+        st.markdown(f'<div class="cu-doc-meta">{escape(_kind(d["kind"]))} · {escape(d["filename"])} · '
+                    f'{d["size"] // 1024} KB {pill}</div>', unsafe_allow_html=True)
+
+        left, right = st.columns([1, 1.3], gap="medium")
+        with left:
+            try:
+                data = api.get_bytes(f"/me/documents/{d['id']}/file")
+            except ApiError as e:
+                st.error(str(e))
+                data = None
+            if data and d["mime"].startswith("image/"):
+                st.image(data, width="stretch")
+            if data:
+                st.download_button(t("rp_download"), data, d["filename"], d["mime"], key=f"dl_{d['id']}")
+        with right:
+            st.markdown(f"**{t('rp_text')}**")
+            if d["ocr_text"]:
+                st.markdown(f'<div class="cu-ocr">{escape(d["ocr_text"])}</div>', unsafe_allow_html=True)
+            else:
+                st.caption(t("rp_no_text"))
+            st.caption(t("rp_check"))
+            if d["kind"] == "prescription" and d["ocr_text"]:
+                _reminders_button(d["id"], f"rx_{d['id']}")
+            found = [v for v in lab_values if v["document_id"] == d["id"]]
+            if found:
+                st.markdown(f"**{t('rp_values')}**")
+                st.markdown("  \n".join(f"- {t('lab_' + v['test'])}: **{v['value']:g} {labs[v['test']]['unit']}**"
+                                        for v in found))
+
+        with st.form(f"edit_{d['id']}"):
+            c1, c2 = st.columns([2, 1])
+            title = c1.text_input(t("rp_name_l"), d["title"])
+            kind_new = c2.selectbox(t("rp_type"), KINDS, index=KINDS.index(d["kind"]), format_func=_kind)
+            text = st.text_area(t("rp_fix"), d["ocr_text"] or "", height=140)
+            shared = st.toggle(t("rp_visible"), value=bool(d["shared"]))
+            s1, s2 = st.columns(2)
+            save = s1.form_submit_button(t("rp_save"), type="primary")
+            remove = s2.form_submit_button(t("rp_delete"))
+        if save:
+            try:
+                api.patch(f"/me/documents/{d['id']}", {"title": title, "kind": kind_new, "ocr_text": text,
+                                                       "shared": shared})
+                st.session_state.open_doc = d["id"]
+                st.rerun()
+            except ApiError as e:
+                st.error(str(e))
+        if remove:
+            st.session_state.confirm_delete = d["id"]
+        if st.session_state.get("confirm_delete") == d["id"]:
+            st.warning(t("rp_confirm"))
+            y, n = st.columns(2)
+            if y.button(t("rp_yes_delete"), key=f"yes_{d['id']}", type="primary"):
+                try:
+                    api.delete(f"/me/documents/{d['id']}")
+                except ApiError as e:
+                    st.error(str(e))
+                st.session_state.confirm_delete = None
+                st.rerun()
+            if n.button(t("rp_keep"), key=f"no_{d['id']}"):
+                st.session_state.confirm_delete = None
+                st.rerun()
+
+
+def render():
+    st.markdown(CSS, unsafe_allow_html=True)
+    st.header(t("rp_title"))
+    st.caption(t("rp_sub"))
+    _upload()
+    if st.session_state.get("rx_prompt"):
+        doc_id, n = st.session_state.rx_prompt
+        st.info(t("rp_meds_found", n=n))
+        _reminders_button(doc_id, "rx_prompt_btn")
+
+    st.subheader(t("rp_mine"))
+    pick = st.radio(t("rp_mine"), list(FILTERS), format_func=t, horizontal=True, label_visibility="collapsed")
+    try:
+        docs = api.get("/me/documents", **({"kind": FILTERS[pick]} if FILTERS[pick] else {}))
+        lab_data = api.get("/me/labs")
+    except ApiError as e:
+        st.error(str(e))
+        return
+    if not docs:
+        st.info(t("rp_nothing"))
+        return
+    for d in docs:
+        _doc(d, lab_data["tests"], lab_data["values"])

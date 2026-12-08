@@ -1,0 +1,56 @@
+# patient dashboard: greeting, this-week strip, medicines due now, feature cards (in the language picked at the top)
+from datetime import date
+
+import streamlit as st
+
+from frontend.components.layout import card_grid, footer, go, hero, strip
+from frontend.i18n import t
+from frontend.services import api_client as api
+from frontend.services.api_client import ApiError
+
+STATUS = {"worse": "status_worse", "improving": "status_improving", "about the same": "status_same",
+          "no data": "status_nodata"}
+
+
+def render(user):
+    first = user["name"].split(" (")[0].split()[0]
+    hero(t("welcome", name=first), t("explore"))
+
+    trend, upcoming, n_docs, doses = None, [], 0, []
+    try:
+        trend = api.get("/trends")
+        upcoming = [a for a in api.get("/me/appointments", history_days=0)
+                    if a["date"] >= date.today().isoformat() and a["status"] != "completed"]
+        n_docs = len(api.get("/me/documents"))
+        doses = api.get("/me/medicines/checklist")
+    except ApiError as e:
+        st.error(str(e))
+    if trend:
+        strip(f"<b>{t('week_label')}</b> {t(STATUS[trend['status']])}")
+
+    # medicines whose time has come and aren't ticked yet
+    due = [d for d in doses if d["overdue"]]
+    if due:
+        c1, c2 = st.columns([5, 1], vertical_alignment="center")
+        names = ", ".join(f"{d['name']} ({d['time']})" for d in due)
+        c1.warning(t("meds_due_banner", list=names))
+        if c2.button(t("meds_open"), width="stretch"):
+            go("medicines")
+    left = sum(not d["taken"] for d in doses)
+    meds_badge = (t("badge_meds_due", n=left) if left else t("badge_meds_done")) if doses else None
+
+    nxt = upcoming[0] if upcoming else None
+    card_grid([
+        {"key": "diary", "icon": "📝", "title": t("c_diary"), "desc": t("c_diary_d")},
+        {"key": "trends", "icon": "📈", "title": t("c_trends"), "desc": t("c_trends_d"),
+         "badge": t("badge_worse") if trend and trend["status"] == "worse" else None, "badge_warn": True},
+        {"key": "find_doctor", "icon": "🏥", "title": t("c_doctor"), "desc": t("c_doctor_d")},
+        {"key": "appointments", "icon": "📅", "title": t("c_appts"), "desc": t("c_appts_d"),
+         "badge": t("badge_next", when=f"{nxt['date']} {nxt['time']}") if nxt else None},
+        {"key": "reports", "icon": "🧾", "title": t("c_reports"), "desc": t("c_reports_d"),
+         "badge": t("badge_saved", n=n_docs) if n_docs else None},
+        {"key": "medicines", "icon": "💊", "title": t("c_meds"), "desc": t("c_meds_d"),
+         "badge": meds_badge, "badge_warn": bool(due)},
+        {"key": "fitness", "icon": "🧘", "title": t("c_fitness"), "desc": t("c_fitness_d")},
+    ])
+    footer(t("disclaimer"))

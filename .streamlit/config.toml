@@ -1,0 +1,12 @@
+# the custom CSS (frontend/components/layout.py) is a light design, so pin Streamlit's own widgets to light too -
+# otherwise a browser in dark mode gets dark buttons/metrics/charts on a light page and the text disappears
+[theme]
+base = "light"
+primaryColor = "#0F766E"
+backgroundColor = "#F7F6F3"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1F2933"
+
+[server]
+# matches the API's own limit for reports & prescriptions
+maxUploadSize = 10

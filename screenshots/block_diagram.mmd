@@ -1,0 +1,45 @@
+flowchart LR
+    subgraph U["👥 Users"]
+        P["🌿 Patient"]
+        D["🩺 Doctor"]
+        R["🗂️ Receptionist"]
+    end
+
+    subgraph FE["🖥️ Frontend · Streamlit (port 8501)"]
+        direction TB
+        PV["Patient pages<br/>Symptom diary · Trends · Find a doctor<br/>Appointments · Reports · Medicines · Fitness"]
+        DV["Doctor pages<br/>Upcoming appointments · Patient file<br/>Patient history · Research library"]
+        RV["Receptionist pages<br/>Clinic queue · Complete visit<br/>Prescription scan"]
+        I18N["🌐 Languages<br/>English · Hindi (+4 ready)"]
+    end
+
+    subgraph BE["⚙️ Backend · FastAPI (port 8000)"]
+        direction TB
+        AUTH["🔐 Login & roles<br/>PBKDF2 passwords · Bearer tokens"]
+        subgraph SV["Services"]
+            direction TB
+            EX["✍️ Diary reader<br/>text → symptoms + doctor's questions<br/>(rule-based, offline)"]
+            RF["🚩 Red-flag check<br/>blood · fever · severe pain"]
+            TR["📈 Trends & visit summary<br/>(PDF report)"]
+            BK["📅 Doctors & booking<br/>sharing window per visit"]
+            OCR["🧾 Reports & prescriptions<br/>RapidOCR + ONNX · lab values"]
+            MED["💊 Medicines & reminders"]
+            RS["📚 Research search<br/>TF-IDF (scikit-learn)"]
+        end
+    end
+
+    subgraph DATA["💾 Storage"]
+        DB[("SQLite<br/>patients · doctors · entries<br/>appointments · documents")]
+        UP[("Uploads folder<br/>scans & PDFs")]
+        LIB[("IBD research papers")]
+    end
+
+    P --> PV
+    D --> DV
+    R --> RV
+    PV & DV & RV -- "REST API (JSON)" --> AUTH
+    AUTH --> SV
+    EX --> RF
+    SV --> DB
+    OCR --> UP
+    RS --> LIB

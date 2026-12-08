@@ -1,0 +1,729 @@
+# ChronUCare API - the frontend only talks to these endpoints
+#   uvicorn backend.main:app --reload
+import json
+import os
+import smtplib
+from datetime import date, datetime, timedelta
+from email.message import EmailMessage
+from urllib.parse import quote
+
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+from backend.db import has_login_columns, init_db, rows, one, get_conn
+from backend.services import auth, chat, diary_questions, documents, fitness, labs, medicines, extractor, red_flags, trends, doctors, booking, summary, retriever
+
+load_dotenv()
+app = FastAPI(title="ChronUCare API")
+
+
+@app.on_event("startup")
+def startup():
+    init_db()
+    if not has_login_columns() or not one("SELECT id FROM patients LIMIT 1"):
+        from scripts.seed_demo import main as seed  # first run (or pre-login database): fill demo data
+        seed()
+
+
+# ---------- models ----------
+class TextIn(BaseModel):
+    text: str
+
+
+class EntryIn(BaseModel):
+    date: str
+    raw_text: str = ""
+    stool_count: int | None = None
+    blood: int | None = None
+    pain: int | None = None
+    urgency: int | None = None
+    fever: int | None = None
+    sleep_quality: int | None = None
+    mood: int | None = None
+    notes: str = ""
+    extra: dict = {}  # answers to the optional doctor questions (see services/diary_questions.py)
+
+
+class BookIn(BaseModel):
+    slot_id: int
+    consent_share: bool = False      # share the symptom diary
+    share_symptoms_days: int = 90    # how far back (default 3 months)
+    share_docs_days: int = 0         # reports & prescriptions, 0 = don't share (default offered: 6 months)
+    reason: str = ""                 # why the patient is going
+
+
+class SettingsIn(BaseModel):
+    default_symptoms_days: int
+    default_docs_days: int
+
+
+class MedicineIn(BaseModel):
+    name: str | None = None
+    dose: str | None = None
+    slots: list[str] | None = None        # morning / afternoon / evening / night
+    frequency: str | None = None          # daily / weekly
+    weekday: int | None = None
+    food: str | None = None               # before / after / ""
+    start_date: str | None = None
+    end_date: str | None = None
+    days: int | None = None               # course length, used if no end date
+    document_id: int | None = None
+    active: bool | None = None
+
+
+class TakenIn(BaseModel):
+    medicine_id: int
+    slot: str
+    date: str
+    taken: bool
+
+
+class LabIn(BaseModel):
+    test: str
+    value: float
+    date: str
+
+
+class LoginIn(BaseModel):
+    username: str
+    password: str
+
+
+class PatientRegistrationIn(BaseModel):
+    name: str
+    username: str
+    password: str
+    phone: str = ""
+    email: str = ""
+    area: str = ""
+
+
+class EmailIn(BaseModel):
+    appointment_id: int
+    to: str
+
+
+class DocUpdate(BaseModel):
+    title: str | None = None
+    kind: str | None = None
+    doc_date: str | None = None
+    ocr_text: str | None = None
+    shared: bool | None = None
+
+
+class ActivityIn(BaseModel):
+    activity: str
+    minutes: int
+    date: str | None = None
+
+
+class AskIn(BaseModel):
+    question: str
+    history: list[str] = []  # the user's earlier questions in this chat, oldest first
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class ReceptionistLoginIn(BaseModel):
+    username: str
+    password: str
+    doctor_id: int
+
+
+# ---------- who is calling ----------
+# every route below health/login needs "Authorization: Bearer <token>"
+def _session(authorization: str | None = Header(None)) -> dict:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Please log in.")
+    s = auth.get_session(authorization.removeprefix("Bearer "))
+    if not s:
+        raise HTTPException(401, "Your session has ended. Please log in again.")
+    return s
+
+
+def current_patient(s: dict = Depends(_session)) -> int:
+    if s["role"] != "patient":
+        raise HTTPException(403, "This is only available to patients.")
+    return s["user_id"]
+
+
+def current_doctor(s: dict = Depends(_session)) -> int:
+    if s["role"] != "doctor":
+        raise HTTPException(403, "This is only available to doctors.")
+    return s["user_id"]
+
+
+def current_receptionist(s: dict = Depends(_session)) -> dict:
+    if s["role"] != "receptionist":
+        raise HTTPException(403, "This is only available to receptionists.")
+    r = one("SELECT id, doctor_id FROM receptionists WHERE id = ?", (s["user_id"],))
+    if not r or not r["doctor_id"]:
+        raise HTTPException(403, "This receptionist account is not assigned to a doctor yet. "
+                            "Ask your clinic admin to run scripts/add_receptionist.py and assign a doctor.")
+    return r
+
+
+# ---------- helpers ----------
+def _recent(patient_id: int, before_date: str, n: int = 6):
+    es = rows("SELECT * FROM entries WHERE patient_id = ? AND date < ? ORDER BY date DESC LIMIT ?",
+              (patient_id, before_date, n))
+    return list(reversed(es))
+
+
+# ---------- health ----------
+@app.get("/health")
+def health():
+    return {"ok": True, "guides_loaded": retriever.reload()}
+
+
+# ---------- login ----------
+def _login(role: str, body: LoginIn):
+    r = auth.login(role, body.username, body.password)
+    if not r:
+        raise HTTPException(401, "Wrong username or password.")
+    return r
+
+
+@app.post("/auth/patient/login")
+def patient_login(body: LoginIn):
+    return _login("patient", body)
+
+
+@app.post("/auth/doctor/login")
+def doctor_login(body: LoginIn):
+    return _login("doctor", body)
+
+
+@app.post("/auth/receptionist/login")
+def receptionist_login(body: ReceptionistLoginIn):
+    r = auth.login("receptionist", body.username, body.password)
+    if not r:
+        raise HTTPException(401, "Wrong username, password, or Doctor ID.")
+    rec = one("SELECT doctor_id FROM receptionists WHERE id = ?", (r["user"]["id"],))
+    if not rec or rec["doctor_id"] != body.doctor_id:
+        raise HTTPException(401, "Wrong username, password, or Doctor ID.")
+    return r
+
+
+@app.post("/auth/patient/register")
+def patient_register(body: PatientRegistrationIn):
+    name, username, password = body.name.strip(), body.username.strip().lower(), body.password
+    if len(name) < 2:
+        raise HTTPException(400, "Please enter your full name.")
+    if not username or len(username) < 3 or len(username) > 40 or not username.replace("_", "").replace(".", "").replace("-", "").isalnum():
+        raise HTTPException(400, "Username must be 3–40 characters and use letters, numbers, dots, dashes or underscores.")
+    if len(password) < 8:
+        raise HTTPException(400, "Choose a password with at least 8 characters.")
+    result = auth.register_patient(name, username, password, body.phone, body.email, body.area)
+    if not result:
+        raise HTTPException(409, "That username is already in use. Please choose another.")
+    return result
+
+
+@app.post("/auth/logout")
+def logout(authorization: str | None = Header(None)):
+    if authorization and authorization.startswith("Bearer "):
+        auth.logout(authorization.removeprefix("Bearer "))
+    return {"ok": True}
+
+
+# ---------- diary ----------
+@app.post("/entry/preview")
+def preview(body: TextIn, pid: int = Depends(current_patient)):
+    if not body.text.strip():
+        raise HTTPException(400, "Write a line about your day first.")
+    res = extractor.extract(body.text)
+    res["flags"] = red_flags.check(res["fields"], _recent(pid, res["fields"]["date"]))
+    return res
+
+
+@app.post("/entry/save")
+def save(e: EntryIn, pid: int = Depends(current_patient)):
+    fields = e.model_dump()
+    extra = json.dumps(diary_questions.clean(e.extra), ensure_ascii=False)
+    flag = red_flags.check(fields, _recent(pid, e.date))
+    conn = get_conn()
+    # one entry per day - saving again updates that day
+    conn.execute(
+        "INSERT INTO entries (patient_id, date, raw_text, stool_count, blood, pain, urgency, fever, "
+        "sleep_quality, mood, notes, flags, source, confirmed, extra) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'rules', 1, ?) "
+        "ON CONFLICT(patient_id, date) DO UPDATE SET raw_text=excluded.raw_text, "
+        "stool_count=excluded.stool_count, blood=excluded.blood, pain=excluded.pain, "
+        "urgency=excluded.urgency, fever=excluded.fever, sleep_quality=excluded.sleep_quality, "
+        "mood=excluded.mood, notes=excluded.notes, flags=excluded.flags, extra=excluded.extra",
+        (pid, e.date, e.raw_text, e.stool_count, e.blood, e.pain, e.urgency, e.fever,
+         e.sleep_quality, e.mood, e.notes, flag["level"], extra))
+    conn.commit()
+    conn.close()
+    return {"saved": True, "flags": flag}
+
+
+@app.post("/entry/save_text")
+def save_text(body: TextIn, pid: int = Depends(current_patient)):
+    # write-and-save: read the patient's own words and save straight away (preview is optional)
+    if not body.text.strip():
+        raise HTTPException(400, "Write a line about your day first.")
+    res = extractor.extract(body.text)
+    if "nothing" in res["unclear"]:
+        return {"saved": False, "unclear": res["unclear"], "fields": res["fields"]}
+    f = res["fields"]
+    entry = EntryIn(date=f["date"], raw_text=body.text, stool_count=f["stool_count"], blood=f["blood"], pain=f["pain"],
+                    urgency=f["urgency"], fever=f["fever"], sleep_quality=f["sleep_quality"], mood=f["mood"],
+                    extra=res["extra"])
+    out = save(entry, pid)
+    return {**out, "fields": f, "extra": res["extra"], "unclear": res["unclear"]}
+
+
+@app.get("/entries")
+def entries(days: int = 30, pid: int = Depends(current_patient)):
+    # the last `days` calendar days (max 2 years)
+    since = (date.today() - timedelta(days=min(max(days, 1), 730) - 1)).isoformat()
+    es = rows("SELECT * FROM entries WHERE patient_id = ? AND date >= ? ORDER BY date", (pid, since))
+    return es
+
+
+@app.get("/trends")
+def get_trends(pid: int = Depends(current_patient)):
+    es = rows("SELECT * FROM entries WHERE patient_id = ? ORDER BY date", (pid,))
+    return trends.compute(es)
+
+
+# ---------- doctors + booking ----------
+@app.get("/specialties")
+def get_specialties(pid: int = Depends(current_patient)):
+    return doctors.specialties()
+
+
+@app.get("/doctors")
+def get_doctors(specialty: str | None = None, pid: int = Depends(current_patient)):
+    return doctors.list_doctors(pid, specialty)
+
+
+@app.get("/doctors/{doctor_id}/slots")
+def get_slots(doctor_id: int, pid: int = Depends(current_patient)):
+    return doctors.free_slots(doctor_id, date.today().isoformat(), datetime.now().strftime("%H:%M"))
+
+
+@app.post("/appointments")
+def make_appointment(body: BookIn, pid: int = Depends(current_patient)):
+    try:
+        return booking.book(pid, body.slot_id, body.consent_share, body.share_symptoms_days, body.share_docs_days,
+                            body.reason)
+    except booking.SlotTaken as ex:
+        raise HTTPException(409, str(ex))
+
+
+@app.get("/me/appointments")
+def my_appointments(history_days: int = 180, pid: int = Depends(current_patient)):
+    since = (date.today() - timedelta(days=min(max(history_days, 0), 730))).isoformat()
+    return booking.patient_appointments(pid, since)
+
+
+@app.get("/me/settings")
+def my_settings(pid: int = Depends(current_patient)):
+    s = one("SELECT default_symptoms_days, default_docs_days FROM patients WHERE id = ?", (pid,))
+    return {**s, "symptom_windows": booking.SYMPTOM_WINDOWS, "doc_windows": booking.DOC_WINDOWS}
+
+
+@app.put("/me/settings")
+def save_settings(body: SettingsIn, pid: int = Depends(current_patient)):
+    if body.default_symptoms_days not in booking.SYMPTOM_WINDOWS or body.default_docs_days not in booking.DOC_WINDOWS:
+        raise HTTPException(400, "Please pick one of the listed periods.")
+    conn = get_conn()
+    conn.execute("UPDATE patients SET default_symptoms_days = ?, default_docs_days = ? WHERE id = ?",
+                 (body.default_symptoms_days, body.default_docs_days, pid))
+    conn.commit()
+    conn.close()
+    return my_settings(pid)
+
+
+# ---------- lab values (for My Trends) ----------
+@app.get("/me/labs")
+def my_labs(pid: int = Depends(current_patient)):
+    return {"tests": labs.meta(), "values": labs.values(pid)}
+
+
+@app.post("/me/labs")
+def add_lab(body: LabIn, pid: int = Depends(current_patient)):
+    try:
+        labs.add_manual(pid, body.test, body.value, body.date)
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+    return {"ok": True}
+
+
+@app.delete("/me/labs/{value_id}")
+def remove_lab(value_id: int, pid: int = Depends(current_patient)):
+    labs.delete(pid, value_id)
+    return {"deleted": True}
+
+
+# ---------- medicines + daily checklist ----------
+@app.get("/me/medicines")
+def my_medicines(pid: int = Depends(current_patient)):
+    return {"medicines": medicines.list_for(pid), "slots": medicines.SLOTS,
+            "adherence": medicines.adherence(pid)}
+
+
+@app.get("/me/medicines/suggest/{doc_id}")
+def suggest_medicines(doc_id: int, pid: int = Depends(current_patient)):
+    d = documents.get(pid, doc_id)
+    if not d:
+        raise HTTPException(404, "Document not found.")
+    return {"document": {"id": d["id"], "title": d["title"], "doc_date": d["doc_date"]},
+            "suggestions": medicines.suggest(d["ocr_text"])}
+
+
+@app.post("/me/medicines")
+def add_medicine(body: MedicineIn, pid: int = Depends(current_patient)):
+    try:
+        return medicines.add(pid, body.model_dump())
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+
+
+@app.patch("/me/medicines/{med_id}")
+def edit_medicine(med_id: int, body: MedicineIn, pid: int = Depends(current_patient)):
+    try:
+        m = medicines.update(pid, med_id, body.model_dump())
+    except ValueError as ex:
+        raise HTTPException(400, str(ex))
+    if not m:
+        raise HTTPException(404, "Medicine not found.")
+    return m
+
+
+@app.delete("/me/medicines/{med_id}")
+def remove_medicine(med_id: int, pid: int = Depends(current_patient)):
+    medicines.delete(pid, med_id)
+    return {"deleted": True}
+
+
+@app.get("/me/medicines/checklist")
+def medicine_checklist(day: str | None = None, pid: int = Depends(current_patient)):
+    d = date.fromisoformat(day) if day else date.today()
+    return medicines.checklist(pid, d)
+
+
+@app.post("/me/medicines/taken")
+def medicine_taken(body: TakenIn, pid: int = Depends(current_patient)):
+    try:
+        medicines.set_taken(pid, body.medicine_id, body.slot, body.date, body.taken)
+    except ValueError as ex:
+        raise HTTPException(404, str(ex))
+    return {"ok": True}
+
+
+@app.get("/me/medicines/calendar.ics")
+def medicine_calendar(pid: int = Depends(current_patient)):
+    return Response(medicines.calendar_ics(pid), media_type="text/calendar",
+                    headers={"Content-Disposition": "attachment; filename=chronucare_medicines.ics"})
+
+
+# ---------- reports & prescriptions ----------
+@app.post("/me/documents")
+async def upload_document(file: UploadFile = File(...), kind: str = Form("report"), title: str = Form(""),
+                          doc_date: str = Form(""), shared: bool = Form(False), pid: int = Depends(current_patient)):
+    data = await file.read(documents.MAX_BYTES + 1)
+    try:
+        return documents.save(pid, data, file.filename, kind, title, doc_date or date.today().isoformat(), shared)
+    except documents.BadFile as ex:
+        raise HTTPException(400, str(ex))
+
+
+@app.get("/me/documents")
+def my_documents(kind: str | None = None, pid: int = Depends(current_patient)):
+    return documents.list_for(pid, kind)
+
+
+@app.get("/me/documents/{doc_id}/file")
+def my_document_file(doc_id: int, pid: int = Depends(current_patient)):
+    f = documents.file_bytes(pid, doc_id)
+    if not f:
+        raise HTTPException(404, "Document not found.")
+    data, mime, name = f
+    return Response(data, media_type=mime, headers={"Content-Disposition": f'inline; filename="{quote(name)}"'})
+
+
+@app.patch("/me/documents/{doc_id}")
+def edit_document(doc_id: int, body: DocUpdate, pid: int = Depends(current_patient)):
+    d = documents.update(pid, doc_id, body.model_dump())
+    if not d:
+        raise HTTPException(404, "Document not found.")
+    return d
+
+
+@app.delete("/me/documents/{doc_id}")
+def remove_document(doc_id: int, pid: int = Depends(current_patient)):
+    if not documents.delete(pid, doc_id):
+        raise HTTPException(404, "Document not found.")
+    return {"deleted": True}
+
+
+# ---------- fitness ----------
+@app.get("/me/fitness")
+def my_fitness(pid: int = Depends(current_patient)):
+    return fitness.plan(pid)
+
+
+@app.post("/me/activities")
+def add_activity(body: ActivityIn, pid: int = Depends(current_patient)):
+    return fitness.log_activity(pid, body.activity, body.minutes, body.date or date.today().isoformat())
+
+
+@app.delete("/me/activities/{activity_id}")
+def remove_activity(activity_id: int, pid: int = Depends(current_patient)):
+    fitness.delete_activity(pid, activity_id)
+    return {"deleted": True}
+
+
+# ---------- summary + sharing ----------
+def _appt_or_404(appt_id):
+    a = booking.get_appointment(appt_id)
+    if not a:
+        raise HTTPException(404, "Appointment not found.")
+    return a
+
+
+def _own_appt(appt_id, pid):
+    # a patient can only touch their own appointments (same 404 as missing, so ids can't be probed)
+    a = _appt_or_404(appt_id)
+    if a["patient_id"] != pid:
+        raise HTTPException(404, "Appointment not found.")
+    return a
+
+
+@app.get("/summary")
+def get_summary(appointment_id: int | None = None, pid: int = Depends(current_patient)):
+    a = _own_appt(appointment_id, pid) if appointment_id else None
+    s = summary.build(pid, days=a["share_symptoms_days"] if a else 30)
+    text = summary.to_text(s, a)
+    # wa.me with no number lets the patient pick who to send it to
+    return {"summary": s, "text": text, "whatsapp_url": "https://wa.me/?text=" + quote(text)}
+
+
+@app.get("/summary.pdf")
+def get_pdf(appointment_id: int | None = None, pid: int = Depends(current_patient)):
+    a = _own_appt(appointment_id, pid) if appointment_id else None
+    pdf = summary.to_pdf(summary.build(pid, days=a["share_symptoms_days"] if a else 30), a)
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": "attachment; filename=chronucare_summary.pdf"})
+
+
+@app.post("/share/email")
+def share_email(body: EmailIn, pid: int = Depends(current_patient)):
+    a = _own_appt(body.appointment_id, pid)
+    s = summary.build(pid, days=a["share_symptoms_days"])
+    text = summary.to_text(s, a)
+    host, user, pwd = os.getenv("SMTP_HOST"), os.getenv("SMTP_USER"), os.getenv("SMTP_PASS")
+    mailto = f"mailto:{body.to}?subject={quote('ChronUCare summary')}&body={quote(text)}"
+    if not (host and user and pwd):
+        return {"sent": False, "mailto": mailto, "reason": "Email isn't set up, opening your mail app instead."}
+    try:
+        msg = EmailMessage()
+        msg["Subject"], msg["From"], msg["To"] = "ChronUCare summary", user, body.to
+        msg.set_content(text)
+        msg.add_attachment(summary.to_pdf(s, a), maintype="application", subtype="pdf",
+                           filename="chronucare_summary.pdf")
+        with smtplib.SMTP_SSL(host, int(os.getenv("SMTP_PORT", "465")), timeout=10) as smtp:
+            smtp.login(user, pwd)
+            smtp.send_message(msg)
+        return {"sent": True}
+    except Exception as ex:  # never crash the demo over email
+        return {"sent": False, "mailto": mailto, "reason": f"Email failed ({type(ex).__name__}), opening your mail app instead."}
+
+
+# ---------- doctor side ----------
+@app.get("/doctor/me")
+def doctor_me(did: int = Depends(current_doctor)):
+    return one("SELECT id, name, specialty, clinic, area FROM doctors WHERE id = ?", (did,))
+
+
+def _attention(pid: int, until: str) -> list[str]:
+    # quick flags for the doctor's table, from the 7 diary days before the visit (only when the diary is shared)
+    since = (date.fromisoformat(until) - timedelta(days=6)).isoformat()
+    es = rows("SELECT * FROM entries WHERE patient_id = ? AND date BETWEEN ? AND ? ORDER BY date", (pid, since, until))
+    out = []
+    if trends.compute(es, date.fromisoformat(until))["status"] == "worse":
+        out.append("worse this week")
+    blood = sum(e["blood"] == 1 for e in es)
+    if blood:
+        out.append(f"blood {blood}d")
+    if any(e["fever"] == 1 for e in es):
+        out.append("fever")
+    if any(e["flags"] == "urgent" for e in es):
+        out.append("urgent warning")
+    return out
+
+
+@app.get("/doctor/appointments")
+def doctor_appts(did: int = Depends(current_doctor)):
+    appts = booking.doctor_appointments(did)
+    today = date.today().isoformat()
+    for a in appts:
+        # the last earlier visit of the same patient with this doctor - for follow-up
+        prev = [b for b in appts if b["patient_id"] == a["patient_id"] and (b["date"], b["time"]) < (a["date"], a["time"])
+                and b["date"] < today]
+        a["last_visit"] = ({"date": prev[-1]["date"], "reason": prev[-1]["reason"]} if prev else None)
+        a["attention"] = _attention(a["patient_id"], min(a["date"], today)) if a["consent_share"] else []
+    return appts
+
+
+@app.get("/receptionist/appointments")
+def receptionist_appts(history: bool = False, rec: dict = Depends(current_receptionist)):
+    return booking.receptionist_appointments(rec["doctor_id"], history)
+
+
+@app.get("/receptionist/appointments/{appt_id}")
+def receptionist_appt_detail(appt_id: int, rec: dict = Depends(current_receptionist)):
+    appt = booking.get_appointment(appt_id)
+    if not appt or appt["doctor_id"] != rec["doctor_id"]:
+        raise HTTPException(404, "Appointment not found.")
+    return appt
+
+
+@app.patch("/receptionist/appointments/{appt_id}/complete")
+def receptionist_complete_appointment(appt_id: int, rec: dict = Depends(current_receptionist)):
+    appt = booking.get_appointment(appt_id)
+    if not appt or appt["doctor_id"] != rec["doctor_id"]:
+        raise HTTPException(404, "Appointment not found.")
+    conn = get_conn()
+    conn.execute("UPDATE appointments SET status = 'completed' WHERE id = ?", (appt_id,))
+    conn.commit()
+    conn.close()
+    return {"completed": True}
+
+
+@app.post("/receptionist/appointments/{appt_id}/prescription")
+async def receptionist_upload_prescription(appt_id: int, file: UploadFile = File(...),
+                                            title: str = Form("Prescription"),
+                                            rec: dict = Depends(current_receptionist)):
+    appt = booking.get_appointment(appt_id)
+    if not appt or appt["doctor_id"] != rec["doctor_id"]:
+        raise HTTPException(404, "Appointment not found.")
+    if appt["status"] != "completed":
+        raise HTTPException(409, "Mark the appointment completed before adding its prescription.")
+    data = await file.read(documents.MAX_BYTES + 1)
+    try:
+        saved = documents.save(appt["patient_id"], data, file.filename, "prescription", title,
+                               date.today().isoformat(), True)
+    except documents.BadFile as ex:
+        raise HTTPException(400, str(ex))
+    conn = get_conn()
+    conn.execute("INSERT INTO appointment_documents (appointment_id, document_id) VALUES (?, ?)",
+                 (appt_id, saved["id"]))
+    conn.commit()
+    conn.close()
+    return saved
+
+
+@app.get("/doctor/appointments/{appt_id}")
+def doctor_appt_detail(appt_id: int, did: int = Depends(current_doctor)):
+    a = _appt_or_404(appt_id)
+    if a["doctor_id"] != did:
+        raise HTTPException(404, "Appointment not found.")
+    # only what the patient chose for THIS appointment: diary for N days, reports for M days, counted back from
+    # the visit date (for a past visit the doctor sees what was shared then, not anything added afterwards)
+    pid = a["patient_id"]
+    end = min(date.fromisoformat(a["date"]), date.today())
+    visits = [v for v in booking.doctor_appointments(did) if v["patient_id"] == pid and v["id"] != a["id"]]
+    earlier = [v for v in visits if (v["date"], v["time"]) < (a["date"], a["time"]) and v["date"] < date.today().isoformat()]
+    out = {"appointment": a, "shared": bool(a["consent_share"] or a["share_docs_days"]),
+           "symptoms_shared": bool(a["consent_share"]), "docs_shared": bool(a["share_docs_days"]),
+           "window_end": end.isoformat(),
+           "visits": [{k: v[k] for k in ("id", "date", "time", "reason", "status")} for v in reversed(visits)],
+           "last_visit": {k: earlier[-1][k] for k in ("date", "time", "reason")} if earlier else None}
+    if a["consent_share"]:
+        days = a["share_symptoms_days"] or 90
+        since = (end - timedelta(days=days - 1)).isoformat()
+        out["summary"] = summary.build(pid, days=days, today=end)
+        out["entries"] = rows("SELECT * FROM entries WHERE patient_id = ? AND date BETWEEN ? AND ? ORDER BY date",
+                              (pid, since, end.isoformat()))
+        meds = [m for m in medicines.list_for(pid) if m["start_date"] <= end.isoformat()
+                and (not m["end_date"] or m["end_date"] >= since)]
+        out["medicines"] = {"list": meds, "adherence_7": medicines.adherence(pid, 7, end),
+                            "adherence_30": medicines.adherence(pid, 30, end),
+                            "missed": medicines.missed(pid, 14, end)}
+    if a["share_docs_days"]:
+        since = (end - timedelta(days=a["share_docs_days"] - 1)).isoformat()
+        out["documents"] = [d for d in documents.list_for(pid, shared_only=True, since=since)
+                            if d["doc_date"] <= end.isoformat()]
+        out["labs"] = {"tests": labs.meta(),
+                       "values": [v for v in labs.values(pid, since=since, shared_docs_only=True)
+                                  if v["date"] <= end.isoformat()]}
+    linked_ids = rows("SELECT d.id FROM appointment_documents ad JOIN documents d ON d.id = ad.document_id "
+                      "WHERE ad.appointment_id = ? AND d.kind = 'prescription' AND d.shared = 1 ORDER BY d.id",
+                      (appt_id,))
+    out["appointment_prescriptions"] = [d for ref in linked_ids if (d := documents.get(pid, ref["id"]))]
+    out["shared"] = bool(out["shared"] or out["appointment_prescriptions"])
+    return out
+
+
+@app.post("/doctor/appointments/{appt_id}/prescription")
+async def doctor_upload_prescription(appt_id: int, file: UploadFile = File(...),
+                                      title: str = Form("Prescription"),
+                                      did: int = Depends(current_doctor)):
+    a = _appt_or_404(appt_id)
+    if a["doctor_id"] != did:
+        raise HTTPException(404, "Appointment not found.")
+    data = await file.read(documents.MAX_BYTES + 1)
+    try:
+        saved = documents.save(a["patient_id"], data, file.filename, "prescription", title,
+                               date.today().isoformat(), True)
+    except documents.BadFile as ex:
+        raise HTTPException(400, str(ex))
+    conn = get_conn()
+    conn.execute("INSERT INTO appointment_documents (appointment_id, document_id) VALUES (?, ?)",
+                 (appt_id, saved["id"]))
+    conn.commit()
+    conn.close()
+    return saved
+
+
+@app.get("/doctor/appointments/{appt_id}/documents/{doc_id}/file")
+def doctor_document_file(appt_id: int, doc_id: int, did: int = Depends(current_doctor)):
+    # only for this doctor's appointment, only if the patient agreed to share, only documents marked shared
+    a = _appt_or_404(appt_id)
+    linked = one("SELECT 1 FROM appointment_documents ad JOIN documents d ON d.id = ad.document_id "
+                 "WHERE ad.appointment_id = ? AND ad.document_id = ? AND d.kind = 'prescription' AND d.shared = 1",
+                 (appt_id, doc_id))
+    if a["doctor_id"] != did or (not a["share_docs_days"] and not linked):
+        raise HTTPException(404, "Document not found.")
+    d = documents.get(a["patient_id"], doc_id)
+    end = min(date.fromisoformat(a["date"]), date.today())
+    since = (end - timedelta(days=a["share_docs_days"] - 1)).isoformat()
+    in_shared_window = d and d["shared"] and since <= d["doc_date"] <= end.isoformat()
+    f = documents.file_bytes(a["patient_id"], doc_id) if d and d["shared"] and (linked or in_shared_window) else None
+    if not f:
+        raise HTTPException(404, "Document not found.")
+    data, mime, name = f
+    return Response(data, media_type=mime, headers={"Content-Disposition": f'inline; filename="{quote(name)}"'})
+
+
+# ---------- ask ----------
+@app.post("/ask")
+def ask(body: AskIn, s: dict = Depends(_session)):
+    return chat.reply(body.question[:1000], [h[:1000] for h in body.history[-3:]])
+
+
+# ---------- account ----------
+@app.post("/auth/change-password")
+def change_password(body: ChangePasswordIn, s: dict = Depends(_session)):
+    table = auth.ROLE_TABLE[s["role"]]
+    user = one(f"SELECT id, password_hash FROM {table} WHERE id = ?", (s["user_id"],))
+    if not user or not auth.verify_password(body.current_password, user["password_hash"]):
+        raise HTTPException(400, "Current password is incorrect.")
+    if len(body.new_password) < 8:
+        raise HTTPException(400, "New password must be at least 8 characters.")
+    conn = get_conn()
+    conn.execute(f"UPDATE {table} SET password_hash = ? WHERE id = ?",
+                 (auth.hash_password(body.new_password), s["user_id"]))
+    conn.commit()
+    conn.close()
+    return {"ok": True}

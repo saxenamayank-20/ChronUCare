@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+pydantic
+python-dotenv
+requests
+streamlit
+pandas
+plotly
+pdfplumber
+scikit-learn
+reportlab
+pytest
+httpx
+python-multipart
+rapidocr_onnxruntime
