@@ -151,7 +151,3 @@ def use_store(store: Store | None) -> None:
 # files are grouped by patient, e.g. "12/3f9a...c1.pdf"
 def key_for(patient_id: int, stored_name: str) -> str:
     return f"{patient_id}/{stored_name}"
-
-
-def is_r2() -> bool:
-    return isinstance(get_store(), R2Store)
