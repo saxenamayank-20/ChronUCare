@@ -111,8 +111,8 @@ The build skips the old app's own notes and one pirated copy, so only published 
 
 ## Deploying
 
-API on Render, frontend on Streamlit Community Cloud, Postgres on Neon, uploaded files in a private Cloudflare
-R2 bucket. The steps are in [DEPLOY.md](DEPLOY.md). Locally none of that is needed: with no settings the app
+API on Render, frontend on Streamlit Community Cloud, Postgres on Neon (uploaded files are kept in the database
+there), all on free plans with no card. The steps are in [DEPLOY.md](DEPLOY.md). Locally none of that is needed: with no settings the app
 uses a SQLite file and keeps uploads in `backend/data/uploads/`.
 
 ## What's demo-only

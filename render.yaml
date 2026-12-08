@@ -1,11 +1,13 @@
 # Render blueprint for the API (the Streamlit frontend is deployed on Streamlit Community Cloud - see DEPLOY.md).
 # Values marked "sync: false" are secrets: Render asks for them when the blueprint is created, they never go in git.
+# Uploaded files are kept in the database. Optional, for later: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID,
+# R2_SECRET_ACCESS_KEY, R2_BUCKET to keep them in a Cloudflare R2 bucket instead (see backend/services/storage.py).
 services:
   - type: web
     name: chronucare-api
     runtime: python
     plan: free
-    region: oregon # keep the same region as the Neon database (AWS us-west-2 / Oregon)
+    region: oregon # keep the same region as the Neon database
     branch: main
     buildCommand: pip install uv && uv sync --frozen --no-dev
     startCommand: .venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port $PORT
@@ -19,12 +21,4 @@ services:
       - key: SEED_DEMO
         value: "true" # demo accounts for the judges - set to false before real patients use it
       - key: DATABASE_URL # Neon connection link, ending in ?sslmode=require
-        sync: false
-      - key: R2_ACCOUNT_ID
-        sync: false
-      - key: R2_ACCESS_KEY_ID
-        sync: false
-      - key: R2_SECRET_ACCESS_KEY
-        sync: false
-      - key: R2_BUCKET
         sync: false
