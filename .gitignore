@@ -20,6 +20,7 @@ backend/data/uploads/*
 !backend/data/uploads/.gitkeep
 
 # misc
+screenshots/
 screenshots.zip
 .DS_Store
 .vscode/
