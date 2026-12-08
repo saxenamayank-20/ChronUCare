@@ -5,6 +5,7 @@ from html import escape
 
 import streamlit as st
 
+from frontend.components.ui import page_tabs
 from frontend.i18n import t
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
@@ -180,8 +181,7 @@ def render():
         st.error(str(e))
         return
     tabs = [t("md_tab_today"), t("md_tab_list"), t("md_tab_add")]
-    # coming from "Set up reminders" on a prescription -> open the Add tab with it picked
-    today_tab, list_tab, add_tab = st.tabs(tabs, default=tabs[2] if st.session_state.get("med_doc") else None)
+    today_tab, list_tab, add_tab = page_tabs(tabs, "md_tab")
     with today_tab:
         _today(data)
     with list_tab:

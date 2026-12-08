@@ -9,7 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from frontend.components.layout import go
-from frontend.components.ui import flag_banner
+from frontend.components.ui import flag_banner, page_tabs
 from frontend.i18n import examples, t, window
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
@@ -201,7 +201,7 @@ def _write():
 
 def render():
     st.header(t("d_title"))
-    manual_tab, write_tab, history_tab = st.tabs([t("d_tab_manual"), t("d_tab_write"), t("d_tab_history")])
+    manual_tab, write_tab, history_tab = page_tabs([t("d_tab_manual"), t("d_tab_write"), t("d_tab_history")], "d_tab")
     with manual_tab:
         _manual()
     with write_tab:

@@ -6,7 +6,7 @@ from html import escape
 import streamlit as st
 
 from frontend.components.layout import go
-from frontend.components.ui import lab_chart, trend_charts
+from frontend.components.ui import lab_chart, page_tabs, trend_charts
 from frontend.i18n import t, window
 from frontend.notes import lab_notes, symptom_notes
 from frontend.services import api_client as api
@@ -111,7 +111,7 @@ def _reports():
 def render():
     st.markdown(CSS, unsafe_allow_html=True)
     st.header(t("t_title"))
-    sym, rep = st.tabs([t("tt_symptoms"), t("tt_reports")])
+    sym, rep = page_tabs([t("tt_symptoms"), t("tt_reports")], "tt_tab")
     with sym:
         _symptoms()
     with rep:

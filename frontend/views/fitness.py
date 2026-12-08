@@ -5,6 +5,7 @@ from html import escape
 import streamlit as st
 
 from frontend.components.layout import stat_tiles
+from frontend.components.ui import page_tabs
 from frontend.i18n import t
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
@@ -48,53 +49,55 @@ def render():
     st.markdown(f'<div class="cu-plan {lv}"><h4>{escape(t(f"lv_{lv}_t"))}</h4><p>{escape(t(f"lv_{lv}"))}</p></div>',
                 unsafe_allow_html=True)
 
-    pct = min(100, round(100 * p["week_minutes"] / p["week_goal"])) if p["week_goal"] else 0
-    stat_tiles([(t("fi_active"), t("fi_min", n=p["week_minutes"])), (t("fi_goal"), t("fi_min", n=p["week_goal"])),
-                (t("fi_sessions"), len(p["log"]))])
-    st.markdown(f'<div class="cu-bar"><div style="width:{pct}%"></div></div>', unsafe_allow_html=True)
-    st.caption(t("fi_goal_note"))
+    sugg_tab, week_tab, safe_tab = page_tabs([f"🏃 {t('fi_suggested')}", f"📅 {t('fi_week')}",
+                                              f"🛡️ {t('fi_safe')}"], "fi_tab")
+    with sugg_tab:
+        cols = st.columns(2, gap="medium")
+        for k, ex in enumerate(p["exercises"]):
+            with cols[k % 2], st.container(border=True):
+                k = ex["key"]
+                st.markdown(f"**{ex['icon']} {t('ex_' + k)}** · {t('fi_about', n=ex['minutes'])}")
+                st.markdown(f'<div class="cu-ex-why">{escape(t(f"ex_{k}_why"))}</div>', unsafe_allow_html=True)
+                for n in (1, 2, 3):
+                    st.markdown(f"{n}. {t(f'ex_{k}_{n}')}")
+                st.button(t("fi_did", n=ex["minutes"]), key=f"did_{ex['key']}", on_click=_log,
+                          args=(ex["key"], ex["minutes"]), width="stretch")
 
-    st.subheader(t("fi_suggested"))
-    cols = st.columns(2, gap="medium")
-    for k, ex in enumerate(p["exercises"]):
-        with cols[k % 2], st.container(border=True):
-            k = ex["key"]
-            st.markdown(f"**{ex['icon']} {t('ex_' + k)}** · {t('fi_about', n=ex['minutes'])}")
-            st.markdown(f'<div class="cu-ex-why">{escape(t(f"ex_{k}_why"))}</div>', unsafe_allow_html=True)
-            for n in (1, 2, 3):
-                st.markdown(f"{n}. {t(f'ex_{k}_{n}')}")
-            st.button(t("fi_did", n=ex["minutes"]), key=f"did_{ex['key']}", on_click=_log,
-                      args=(ex["key"], ex["minutes"]), width="stretch")
+    with week_tab:
+        pct = min(100, round(100 * p["week_minutes"] / p["week_goal"])) if p["week_goal"] else 0
+        stat_tiles([(t("fi_active"), t("fi_min", n=p["week_minutes"])), (t("fi_goal"), t("fi_min", n=p["week_goal"])),
+                    (t("fi_sessions"), len(p["log"]))])
+        st.markdown(f'<div class="cu-bar"><div style="width:{pct}%"></div></div>', unsafe_allow_html=True)
+        st.caption(t("fi_goal_note"))
 
-    with st.expander(t("fi_other")):
-        with st.form("log_other", clear_on_submit=True):
-            c1, c2 = st.columns([2, 1])
-            what = c1.text_input(t("fi_what"), placeholder=t("fi_what_ph"))
-            mins = c2.number_input(t("fi_minutes"), 1, 300, 15)
-            if st.form_submit_button(t("t_add")) and what.strip():
-                _log(what, int(mins))
-                st.rerun()
+        with st.expander(t("fi_other")):
+            with st.form("log_other", clear_on_submit=True):
+                c1, c2 = st.columns([2, 1])
+                what = c1.text_input(t("fi_what"), placeholder=t("fi_what_ph"))
+                mins = c2.number_input(t("fi_minutes"), 1, 300, 15)
+                if st.form_submit_button(t("t_add")) and what.strip():
+                    _log(what, int(mins))
+                    st.rerun()
 
-    if p["log"]:
-        st.markdown(f"**{t('fi_week')}**")
-        names = {e["name"]: t("ex_" + e["key"]) for e in p["exercises"]}
-        for a in p["log"]:
-            c1, c2 = st.columns([5, 1], vertical_alignment="center")
-            c1.write(f"{a['date']} · {names.get(a['activity'], a['activity'])} · {t('fi_min', n=a['minutes'])}")
-            if c2.button(t("t_remove"), key=f"rm_{a['id']}", type="tertiary"):
-                try:
-                    api.delete(f"/me/activities/{a['id']}")
-                except ApiError as e:
-                    st.error(str(e))
-                st.rerun()
+        if p["log"]:
+            names = {e["name"]: t("ex_" + e["key"]) for e in p["exercises"]}
+            for a in p["log"]:
+                c1, c2 = st.columns([5, 1], vertical_alignment="center")
+                c1.write(f"{a['date']} · {names.get(a['activity'], a['activity'])} · {t('fi_min', n=a['minutes'])}")
+                if c2.button(t("t_remove"), key=f"rm_{a['id']}", type="tertiary"):
+                    try:
+                        api.delete(f"/me/activities/{a['id']}")
+                    except ApiError as e:
+                        st.error(str(e))
+                    st.rerun()
 
-    st.subheader(t("fi_safe"))
-    for n in (1, 2, 3, 4):
-        st.markdown(f"- {t(f'fi_s{n}')}")
+    with safe_tab:
+        for n in (1, 2, 3, 4):
+            st.markdown(f"- {t(f'fi_s{n}')}")
 
-    with st.expander(t("fi_research")):
-        st.caption(t("fi_research_note"))
-        for q in p["research"]:
-            st.markdown(f'<div class="cu-quote">{escape(q["text"])}<span>📄 {escape(q["source"].removesuffix(".pdf"))}'
-                        f', page {q["page"]}</span></div>', unsafe_allow_html=True)
+        with st.expander(t("fi_research")):
+            st.caption(t("fi_research_note"))
+            for q in p["research"]:
+                st.markdown(f'<div class="cu-quote">{escape(q["text"])}<span>📄 {escape(q["source"].removesuffix(".pdf"))}'
+                            f', page {q["page"]}</span></div>', unsafe_allow_html=True)
     st.caption(f"{t('fi_disclaimer')} {date.today():%d %b %Y}")

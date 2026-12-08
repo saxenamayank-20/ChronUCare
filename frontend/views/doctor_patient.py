@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from frontend.components.layout import go
-from frontend.components.ui import lab_chart, trend_charts
+from frontend.components.ui import lab_chart, page_tabs, trend_charts
 from frontend.i18n import S
 from frontend.notes import lab_notes, symptom_notes
 from frontend.services import api_client as api
@@ -164,48 +164,50 @@ def _reports_tab(r, appt_id):
     regular = r.get("documents", [])
     by_id = {d["id"]: d for d in [*regular, *linked]}
     docs = list(by_id.values())
-    if r.get("docs_shared"):
-        st.caption(f"Reports & prescriptions from the last {r['appointment']['share_docs_days']} days before the visit.")
-    if linked:
-        st.caption("Prescription added by the clinic after this appointment.")
-    labs = r.get("labs") or {"values": [], "tests": {}}
-    values, tests = labs["values"], labs["tests"]
-    if values:
-        present = [k for k in tests if any(v["test"] == k for v in values)]
-        cols = st.columns(2, gap="medium")
-        for n, k in enumerate(present):
-            with cols[n % 2]:
-                lab_chart([v for v in values if v["test"] == k], tests[k], tests[k]["name"], f"d{appt_id}_{k}")
-        _box(_lab_lines(labs))
-    elif r.get("docs_shared"):
-        st.caption("No lab values found in the shared reports.")
-    _documents(appt_id, docs)
+    shared_tab, add_tab = page_tabs([f"📁 Shared documents ({len(docs)})", "📤 Add prescription scan"],
+                                    f"dr_rep_{appt_id}")
+    with shared_tab:
+        if not r.get("docs_shared") and not linked and not docs:
+            st.info("The patient did not share reports or prescriptions for this visit.")
+        if r.get("docs_shared"):
+            st.caption(f"Reports & prescriptions from the last {r['appointment']['share_docs_days']} days before the visit.")
+        if linked:
+            st.caption("Prescription added by the clinic after this appointment.")
+        labs = r.get("labs") or {"values": [], "tests": {}}
+        values, tests = labs["values"], labs["tests"]
+        if values:
+            present = [k for k in tests if any(v["test"] == k for v in values)]
+            cols = st.columns(2, gap="medium")
+            for n, k in enumerate(present):
+                with cols[n % 2]:
+                    lab_chart([v for v in values if v["test"] == k], tests[k], tests[k]["name"], f"d{appt_id}_{k}")
+            _box(_lab_lines(labs))
+        elif r.get("docs_shared"):
+            st.caption("No lab values found in the shared reports.")
+        _documents(appt_id, docs)
 
-    st.divider()
-    st.markdown("**Add prescription scan**")
-    st.caption("Upload a prescription for this visit — it will appear in the patient's Reports & Prescriptions.")
-    with st.form(f"doc_rx_{appt_id}", clear_on_submit=True):
-        f = st.file_uploader("Prescription PDF or image", type=["pdf", "jpg", "jpeg", "png", "webp"])
-        title = st.text_input("Document name", value="Prescription")
-        upload = st.form_submit_button("Upload prescription", type="primary")
-    if upload:
-        if not f:
-            st.warning("Choose a file first.")
-        else:
-            with st.spinner("Saving prescription and reading its text…"):
-                try:
-                    doc = api.post_file(f"/doctor/appointments/{appt_id}/prescription", f.name, f.getvalue(),
-                                        f.type or "application/octet-stream", {"title": title})
-                    st.success("Prescription saved to the patient record.")
-                    if doc.get("ocr_text"):
-                        with st.expander("Text read from the prescription"):
-                            st.write(doc["ocr_text"])
-                    else:
-                        st.info("Saved. No text could be read automatically — the original is available to the patient.")
-                except ApiError as e:
-                    st.error(str(e))
-    if not r.get("docs_shared") and not linked and not docs:
-        st.info("The patient did not share reports or prescriptions for this visit.")
+    with add_tab:
+        st.caption("Upload a prescription for this visit — it will appear in the patient's Reports & Prescriptions.")
+        with st.form(f"doc_rx_{appt_id}", clear_on_submit=True):
+            f = st.file_uploader("Prescription PDF or image", type=["pdf", "jpg", "jpeg", "png", "webp"])
+            title = st.text_input("Document name", value="Prescription")
+            upload = st.form_submit_button("Upload prescription", type="primary")
+        if upload:
+            if not f:
+                st.warning("Choose a file first.")
+            else:
+                with st.spinner("Saving prescription and reading its text…"):
+                    try:
+                        doc = api.post_file(f"/doctor/appointments/{appt_id}/prescription", f.name, f.getvalue(),
+                                            f.type or "application/octet-stream", {"title": title})
+                        st.success("Prescription saved to the patient record.")
+                        if doc.get("ocr_text"):
+                            with st.expander("Text read from the prescription"):
+                                st.write(doc["ocr_text"])
+                        else:
+                            st.info("Saved. No text could be read automatically — the original is available to the patient.")
+                    except ApiError as e:
+                        st.error(str(e))
 
 
 SLOT_NAMES = {"morning": "Morning 8:00", "afternoon": "Afternoon 14:00", "evening": "Evening 18:00",
@@ -273,7 +275,7 @@ def render_patient():
         st.info("The patient did not share their diary or reports for this visit.")
         _visits_tab(r)
         return
-    tabs = st.tabs(["📋 Summary", "📈 Symptoms", "🧪 Reports", "💊 Medicines", "🕘 Visits"])
+    tabs = page_tabs(["📋 Summary", "📈 Symptoms", "🧪 Reports", "💊 Medicines", "🕘 Visits"], f"dr_tab_{appt_id}")
     with tabs[0]:
         _summary_tab(r)
     with tabs[1]:

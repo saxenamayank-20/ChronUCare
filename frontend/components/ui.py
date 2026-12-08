@@ -13,6 +13,21 @@ def disclaimer():
     st.caption(t("disclaimer"))
 
 
+def page_tabs(labels: list[str], key: str):
+    """sub-tabs that stay on the open one across reruns (buttons, saves, deletes).
+    to jump to a tab after an action: st.session_state[f"{key}_go"] = index, then st.rerun().
+    labels may change (a count, another language) - the same position stays open."""
+    old = st.session_state.get(f"{key}_labels") or []
+    go_to = st.session_state.pop(f"{key}_go", None)
+    if go_to is not None:
+        st.session_state[key] = labels[go_to]
+    elif st.session_state.get(key) not in labels:
+        cur = st.session_state.get(key)
+        st.session_state[key] = labels[old.index(cur)] if cur in old and old.index(cur) < len(labels) else labels[0]
+    st.session_state[f"{key}_labels"] = labels
+    return st.tabs(labels, key=key, on_change="rerun")
+
+
 def flag_banner(flags: dict):
     # shown in the patient's language: the backend sends reason codes alongside the english text
     if "codes" in flags:

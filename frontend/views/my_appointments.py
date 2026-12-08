@@ -4,6 +4,7 @@ from datetime import date
 import streamlit as st
 
 from frontend.components.layout import go
+from frontend.components.ui import page_tabs
 from frontend.i18n import t, window
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
@@ -62,8 +63,8 @@ def render():
     past = sorted((a for a in appts if a["date"] < today or a["status"] == "completed"),
                   key=lambda a: (a["date"], a["time"]), reverse=True)
 
-    up_tab, past_tab, set_tab = st.tabs([f"{t('ap_upcoming')} ({len(upcoming)})", f"{t('ap_past')} ({len(past)})",
-                                         t("ap_settings")])
+    up_tab, past_tab, set_tab = page_tabs([f"{t('ap_upcoming')} ({len(upcoming)})", f"{t('ap_past')} ({len(past)})",
+                                           t("ap_settings")], "ap_tab")
     with up_tab:
         if not upcoming:
             st.info(t("ap_none_upcoming"))

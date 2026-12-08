@@ -6,6 +6,7 @@ from html import escape
 import streamlit as st
 
 from frontend.components.layout import go
+from frontend.components.ui import page_tabs
 from frontend.i18n import t
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
@@ -60,15 +61,20 @@ def _upload():
         if n_meds:
             st.session_state.rx_prompt = (d["id"], n_meds)
     if d["ocr_status"] == "ok":
-        st.success(t("rp_ok", title=d["title"]) + (" " + t("rp_ok_values", n=n_values) if n_values else ""))
+        st.session_state.rp_flash = ("success", t("rp_ok", title=d["title"])
+                                     + (" " + t("rp_ok_values", n=n_values) if n_values else ""))
     else:
-        st.warning(t("rp_empty", title=d["title"]))
+        st.session_state.rp_flash = ("warning", t("rp_empty", title=d["title"]))
+    # open the new document in the My documents tab
     st.session_state.open_doc = d["id"]
+    st.session_state.rp_tab_go = 1
+    st.rerun()
 
 
 def _reminders_button(doc_id, key):
     if st.button(t("rp_meds_go"), key=key, type="primary"):
         st.session_state.med_doc = doc_id
+        st.session_state.md_tab_go = 2  # open Medicines on the Add tab with this prescription picked
         st.session_state.rx_prompt = None
         go("medicines")
 
@@ -145,22 +151,28 @@ def render():
     st.markdown(CSS, unsafe_allow_html=True)
     st.header(t("rp_title"))
     st.caption(t("rp_sub"))
-    _upload()
-    if st.session_state.get("rx_prompt"):
-        doc_id, n = st.session_state.rx_prompt
-        st.info(t("rp_meds_found", n=n))
-        _reminders_button(doc_id, "rx_prompt_btn")
-
-    st.subheader(t("rp_mine"))
-    pick = st.radio(t("rp_mine"), list(FILTERS), format_func=t, horizontal=True, label_visibility="collapsed")
     try:
-        docs = api.get("/me/documents", **({"kind": FILTERS[pick]} if FILTERS[pick] else {}))
+        docs = api.get("/me/documents")
         lab_data = api.get("/me/labs")
     except ApiError as e:
         st.error(str(e))
         return
-    if not docs:
-        st.info(t("rp_nothing"))
-        return
-    for d in docs:
-        _doc(d, lab_data["tests"], lab_data["values"])
+
+    up_tab, docs_tab = page_tabs([f"📤 {t('rp_add')}", f"📁 {t('rp_mine')} ({len(docs)})"], "rp_tab")
+
+    with up_tab:
+        _upload()
+
+    with docs_tab:
+        if flash := st.session_state.pop("rp_flash", None):
+            getattr(st, flash[0])(flash[1])
+        if st.session_state.get("rx_prompt"):
+            doc_id, n = st.session_state.rx_prompt
+            st.info(t("rp_meds_found", n=n))
+            _reminders_button(doc_id, "rx_prompt_btn")
+        pick = st.radio(t("rp_mine"), list(FILTERS), format_func=t, horizontal=True, label_visibility="collapsed")
+        shown = [d for d in docs if FILTERS[pick] in (None, d["kind"])]
+        if not shown:
+            st.info(t("rp_nothing"))
+        for d in shown:
+            _doc(d, lab_data["tests"], lab_data["values"])
