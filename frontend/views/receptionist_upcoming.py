@@ -1,4 +1,4 @@
-# Receptionist's upcoming queue.
+# receptionist's upcoming queue: not completed yet, today onwards
 import pandas as pd
 import streamlit as st
 
@@ -27,6 +27,7 @@ def render():
             for a in appts
         ]
     )
+    # clicking a row reruns the page and the row index comes back in event.selection
     event = st.dataframe(
         df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="reception_upcoming"
     )

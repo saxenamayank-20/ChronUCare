@@ -8,6 +8,7 @@ from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
 
+# step 3, after booking: what the doctor will see, then ways to send them the summary
 def _share(appt):
     st.success(t("fd_booked", name=appt["doctor_name"], date=appt["date"], time=appt["time"]))
     if appt["consent_share"]:
@@ -17,6 +18,7 @@ def _share(appt):
     if not appt["consent_share"] and not appt["share_docs_days"]:
         st.write(t("fd_sees_none"))
 
+    # summary for this appointment, as text (for whatsapp) and as a pdf
     try:
         s = api.get("/summary", appointment_id=appt["id"])
         pdf = api.get_bytes("/summary.pdf", appointment_id=appt["id"])
@@ -30,6 +32,7 @@ def _share(appt):
     c1.link_button(t("fd_whatsapp"), s["whatsapp_url"], width="stretch")
     c2.download_button(t("fd_pdf"), pdf, "chronucare_summary.pdf", "application/pdf", width="stretch")
 
+    # email goes from the server if it's set up, otherwise we fall back to a mailto link
     with st.form("email_form"):
         to = st.text_input(t("fd_email_to"))
         if st.form_submit_button(t("fd_email")) and to:
@@ -43,22 +46,27 @@ def _share(appt):
             except ApiError as e:
                 st.error(str(e))
 
+    # clear both so the page goes back to the doctor list
     if st.button(t("fd_another")):
         st.session_state.booked = None
         st.session_state.chosen_doctor = None
         st.rerun()
 
 
+# quick reason pills, the patient can also just type one
 REASONS = ["rs_flare", "rs_followup", "rs_reports", "rs_medicine", "rs_new"]
 
 
+# step 1: pick a specialty, then a doctor
 def _list():
     try:
         specs = api.get("/specialties")
     except ApiError as e:
         st.error(str(e))
         return
+    # specialty_pref can be set from other pages (the diary/trends warnings send people to a gastro)
     pref = st.session_state.get("specialty_pref", "Gastroenterologist")
+    # specialty names get translated if we have a word for them, otherwise shown as is
     spec = st.selectbox(
         t("fd_specialty"),
         specs,
@@ -77,6 +85,7 @@ def _list():
                 else t("fd_no_distance", fee=d["fee"])
             )
             c1.markdown(f"**{d['name']}**  \n{d['clinic']}, {d['area']}  \n" + distance)
+            # remember the doctor in session_state, render() then shows the booking screen instead
             if c2.button(t("fd_choose"), key=f"doc_{d['id']}", width="stretch"):
                 st.session_state.chosen_doctor = d
                 st.rerun()
@@ -105,9 +114,11 @@ def _booking(doc):
         st.info(t("fd_no_slots"))
         return
 
+    # group the free slots by day so the date picker can show that day's times
     by_day: dict[str, list[dict]] = {}
     for s in slots:
         by_day.setdefault(s["date"], []).append(s)
+    # date picker starts on the first day with a free slot and goes up to a month ahead
     first, last = date.fromisoformat(min(by_day)), date.today() + timedelta(days=29)
     c1, c2 = st.columns([1, 2], gap="large")
     day = c1.date_input(t("fd_pick_date"), value=first, min_value=date.today(), max_value=last, key="book_day")
@@ -117,6 +128,7 @@ def _booking(doc):
             slot = st.radio(t("fd_time"), times, format_func=lambda s: s["time"], horizontal=True, key="book_time")
         else:
             slot = None
+            # sunday = clinic closed, any other day just has nothing free
             st.info(t("fd_closed") if day.weekday() == 6 else t("fd_no_slots_day"))
 
     reason_text = st.text_input(t("fd_reason"), placeholder=t("fd_reason_ph"), key="book_reason")
@@ -126,6 +138,7 @@ def _booking(doc):
         st.markdown(f"**🔐 {t('fd_share_head')}**")
         share_sym = st.checkbox(t("fd_share_sym"), value=True)
         c1, c2 = st.columns(2)
+        # the choices and defaults come from the patient's settings (set on My appointments)
         sym_opts, doc_opts = settings["symptom_windows"], settings["doc_windows"]
         sym_days = c1.selectbox(
             t("fd_sym_period"),
@@ -156,12 +169,13 @@ def _booking(doc):
                     "reason": reason,
                 },
             )
-            st.session_state.chosen_doctor = None
+            st.session_state.chosen_doctor = None  # render() shows the booked screen now anyway
             st.rerun()
         except ApiError as e:
             st.error(str(e))
 
 
+# which step we're on lives in session_state: booked > doctor picked > list
 def render():
     st.header(t("fd_title"))
     if st.session_state.get("booked"):

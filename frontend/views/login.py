@@ -8,6 +8,7 @@ from frontend.i18n import t
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
+# per-role bits for the login page. 'other' is where the switch link at the bottom goes
 ROLES = {
     "patient": {
         "title": "l_p_title",
@@ -36,6 +37,7 @@ ROLES = {
 }
 
 
+# changing ?role= in the url and rerunning is how we move between the landing and login pages
 def _set_role(role):
     if role:
         st.query_params["role"] = role
@@ -44,6 +46,7 @@ def _set_role(role):
     st.rerun()
 
 
+# language picker top right, logo only on the landing page (login page shows it in the box)
 def _top(show_logo: bool):
     c1, c2 = st.columns([5, 1], vertical_alignment="center")
     if show_logo:
@@ -70,6 +73,7 @@ def landing():
 def login_page(role: str):
     cfg = ROLES[role]
     _top(show_logo=False)
+    # narrow centred column for the login box
     _, mid, _ = st.columns([1, 1.25, 1])
     with mid:
         st.markdown(f'<div style="text-align:center;margin:18px 0 18px">{logo_html()}</div>', unsafe_allow_html=True)
@@ -85,6 +89,7 @@ def login_page(role: str):
                 username = st.text_input(t("l_user"))
                 password = st.text_input(t("l_pass"), type="password")
                 doctor_id = None
+                # receptionists log in for a specific doctor, so they need the doctor id too
                 if role == "receptionist":
                     doctor_id = st.number_input(t("l_doctor_id"), min_value=1, step=1, value=None, placeholder="e.g. 1")
                 submitted = st.form_submit_button(t("l_signin"), type="primary", width="stretch")
@@ -94,19 +99,22 @@ def login_page(role: str):
                     if role == "receptionist":
                         if not doctor_id:
                             st.error(t("l_doctor_id") + " is required.")
-                            st.stop()
+                            st.stop()  # don't call the api without it
                         body["doctor_id"] = int(doctor_id)
                     r = api.post(f"/auth/{role}/login", body)
                     lang = i18n.lang()
                     st.session_state.clear()  # nothing from a previous login survives (except the language)
                     st.session_state.lang = lang
+                    # api_client sends this token with every call
                     st.session_state.auth = {"token": r["token"], **r["user"]}
                     st.session_state.page = "home"
                     st.rerun()
                 except ApiError as e:
                     wrong_key = "l_wrong_r" if role == "receptionist" else "l_wrong"
+                    # backend errors come in english, so match the text and show our translated message instead
                     st.error(t(wrong_key) if "Wrong username" in str(e) or "Doctor ID" in str(e) else str(e))
             st.markdown(f'<div class="cu-hint">{t(cfg["hint"])}</div>', unsafe_allow_html=True)
+            # only patients get a sign up form
             if role == "patient":
                 with st.expander(t("l_signup")):
                     with st.form("patient_signup"):
@@ -130,6 +138,7 @@ def login_page(role: str):
                                     "area": area,
                                 },
                             )
+                            # a new account logs straight in, same as a normal login
                             lang = i18n.lang()
                             st.session_state.clear()
                             st.session_state.lang = lang
@@ -138,6 +147,7 @@ def login_page(role: str):
                             st.rerun()
                         except ApiError as e:
                             st.error(str(e))
+        # links at the bottom: back to the role picker, or the other login page
         c1, c2 = st.columns(2)
         if c1.button(t("l_all"), key="back_landing", type="tertiary"):
             _set_role(None)
@@ -145,6 +155,7 @@ def login_page(role: str):
             _set_role(cfg["other"])
 
 
+# no role (or a made up one) in the url -> landing page
 def render():
     role = st.query_params.get("role")
     if role in ROLES:

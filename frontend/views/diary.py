@@ -60,14 +60,17 @@ SCALES = {
 }
 
 
+# which band a 0-10 number falls in, e.g. pain 4 -> the 'moderate' band
 def _band(key, v):
     return next(b for b in SCALES[key] if v <= b[0])
 
 
+# number -> word, for showing it back (history table, the 'saved as' list)
 def level(key, v):
     return "" if v is None else t(_band(key, v)[2])
 
 
+# slider that only offers the words. v goes in the key so each version of the form gets its own widgets
 def _scale(key, label, v, start):
     labels = {val: t(lab) for _, val, lab in SCALES[key]}
     return st.select_slider(
@@ -75,6 +78,7 @@ def _scale(key, label, v, start):
     )
 
 
+# order + labels for the 'saved as' list after Save in the write tab
 FIELD_LABELS = [
     ("stool_count", "f_stool"),
     ("pain", "f_pain"),
@@ -86,14 +90,16 @@ FIELD_LABELS = [
 ]
 
 
+# warning banner after a save, plus a shortcut to book a gastro if it looks bad
 def _flags(flags, key):
     flag_banner(flags)
     if flags["level"] in ("urgent", "soon"):
         if st.button(t("d_find_doctor"), key=f"fd_{key}"):
-            st.session_state.specialty_pref = "Gastroenterologist"
+            st.session_state.specialty_pref = "Gastroenterologist"  # find_doctor opens on this
             go("find_doctor")
 
 
+# the doctor's usual questions, two per row. only the ones actually answered end up in the dict
 def _doctor_questions(v, start=None) -> dict:
     start = start or {}
     with st.container(border=True):
@@ -103,6 +109,7 @@ def _doctor_questions(v, start=None) -> dict:
         cols = st.columns(2, gap="large")
         for n, (key, q, opts, multi) in enumerate(DOCTOR_QUESTIONS):
             labels = {val: t(lab) for val, lab in opts}
+            # the multi-pick one (other symptoms) gets the full width
             with cols[n % 2] if not multi else st.container():
                 if multi:
                     picked = st.pills(
@@ -116,6 +123,7 @@ def _doctor_questions(v, start=None) -> dict:
                     if picked:
                         answers[key] = picked
                 else:
+                    # index=None means nothing picked yet, so unanswered questions just get left out
                     keys = list(labels)
                     choice = st.radio(
                         t(q),
@@ -130,6 +138,7 @@ def _doctor_questions(v, start=None) -> dict:
         return answers
 
 
+# v gets glued onto every widget key. change it and streamlit treats them as brand new (empty) widgets
 def _form(f: dict, v: str, raw_text: str = "", extra_start: dict | None = None):
     """the boxes, always labelled in the patient's language. f = values to start with (None = empty)"""
     c1, c2, c3 = st.columns(3, gap="medium")
@@ -152,6 +161,7 @@ def _form(f: dict, v: str, raw_text: str = "", extra_start: dict | None = None):
 
     extra = _doctor_questions(v, extra_start)
     notes = st.text_input(t("f_notes"), key=f"notes_{v}")
+    # gives back the flags from the backend if it saved, None otherwise
     if st.button(t("d_save"), type="primary", key=f"save_{v}"):
         entry = {
             "date": d.isoformat(),
@@ -173,10 +183,12 @@ def _form(f: dict, v: str, raw_text: str = "", extra_start: dict | None = None):
     return None
 
 
+# fill in yourself tab
 def _manual():
     st.caption(t("d_manual_sub"))
     v = f"m{st.session_state.get('manual_v', 0)}"
     flags = _form({}, v)
+    # keep the flags in session_state, otherwise the rerun below wipes the banner
     if flags:
         st.session_state.manual_flags = flags
         st.session_state.manual_v = st.session_state.get("manual_v", 0) + 1  # empty boxes for the next entry
@@ -185,6 +197,7 @@ def _manual():
         _flags(st.session_state.manual_flags, "manual")
 
 
+# how one field reads in the 'saved as' list. None = the text didn't mention it
 def _shown(key, val):
     if val is None:
         return t("d_not_mentioned")
@@ -193,6 +206,7 @@ def _shown(key, val):
     return level(key, val) if key in SCALES else str(val)
 
 
+# write it tab: the patient types a line in their own words and the backend fills the boxes
 def _write():
     st.caption(t("d_write_sub"))
     with st.expander(t("d_examples")):
@@ -200,6 +214,7 @@ def _write():
             st.code(ex, language=None)
     text = st.text_area(t("d_entry"), key="diary_text", height=110, placeholder=examples()[0])
 
+    # Save = read the text and save straight away. Preview = read it, nothing saved yet, show the boxes to check
     c1, c2, _ = st.columns([1, 1, 3])
     if c1.button(t("d_save_direct"), type="primary", width="stretch"):
         if not text.strip():
@@ -207,7 +222,7 @@ def _write():
         else:
             try:
                 st.session_state.write_result = api.post("/entry/save_text", {"text": text})
-                st.session_state.preview = None
+                st.session_state.preview = None  # only one of the two results shows at a time
             except ApiError as e:
                 st.error(str(e))
     if c2.button(t("d_preview"), width="stretch"):
@@ -218,10 +233,12 @@ def _write():
                 st.session_state.preview = api.post("/entry/preview", {"text": text})
                 st.session_state.write_result = None
                 st.session_state.preview_flags = None
+                # new widget keys so the boxes refill from this preview
                 st.session_state.write_v = st.session_state.get("write_v", 0) + 1
             except ApiError as e:
                 st.error(str(e))
 
+    # result of a direct save: what the backend understood + any warning
     r = st.session_state.get("write_result")
     if r:
         if not r.get("saved"):
@@ -229,17 +246,20 @@ def _write():
         else:
             f = r["fields"]
             st.success(t("d_saved_as"))
+            # split(' (') drops the bracket bit from the label so the list stays short
             st.markdown(
                 "  \n".join(f"- {t(lab).split(' (')[0]}: **{_shown(k, f[k])}**" for k, lab in FIELD_LABELS)
                 + f"  \n- {t('f_date')}: **{f['date']}**"
             )
             if r.get("extra"):
                 st.markdown(f"**🩺 {t('dq_title')}:** {_answers_text(r['extra'])}")
+            # bits of the text it couldn't work out
             for code in r.get("unclear", []):
                 st.info(t("u_" + code))
             st.caption(t("d_edit_hint"))
             _flags(r["flags"], "write")
 
+    # preview: same boxes as the manual tab but filled from the text. patient fixes anything wrong, then saves
     p = st.session_state.get("preview")
     if p:
         st.subheader(t("d_understood"))
@@ -253,6 +273,7 @@ def _write():
             _flags(st.session_state.preview_flags, "preview")
 
 
+# page_tabs keeps whichever tab was open across reruns
 def render():
     st.header(t("d_title"))
     manual_tab, write_tab, history_tab = page_tabs([t("d_tab_manual"), t("d_tab_write"), t("d_tab_history")], "d_tab")
@@ -266,9 +287,9 @@ def render():
 
 def _answers_text(raw) -> str:
     # stored answers -> short text in the patient's language: "रात में उठना: हाँ, जोड़ों में दर्द"
-    if isinstance(raw, dict):
+    if isinstance(raw, dict):  # fresh from the api
         x = raw
-    else:
+    else:  # json text as stored in the db
         try:
             x = json.loads(raw) if raw else {}
         except (TypeError, ValueError):
@@ -285,6 +306,7 @@ def _answers_text(raw) -> str:
     return " · ".join(parts)
 
 
+# quick filter pills on the history tab
 FILTERS = {
     "blood": "h_f_blood",
     "fever": "h_f_fever",
@@ -294,6 +316,7 @@ FILTERS = {
 }
 
 
+# history tab: pick a period, filter, search, then a table + csv download
 def _history():
     c1, c2 = st.columns([2, 3])
     choice = c1.selectbox(
@@ -303,6 +326,7 @@ def _history():
         format_func=lambda d: t("h_custom") if d == 0 else window(d),
         key="h_period",
     )
+    # 0 in the list above means custom dates
     if choice == 0:
         rng = c2.date_input(
             t("h_dates"), value=(date.today() - timedelta(days=29), date.today()), max_value=date.today(), key="h_range"
@@ -318,6 +342,7 @@ def _history():
     )
     search = st.text_input(t("h_search"), key="h_search").strip().lower()
 
+    # the api only takes 'days back' (max 730), so fetch enough and trim to the exact range below
     try:
         days_back = (date.today() - start).days + 1
         es = api.get("/entries", days=min(max(days_back, 1), 730))
@@ -325,6 +350,7 @@ def _history():
         st.error(str(e))
         return
     es = [e for e in es if start.isoformat() <= e["date"] <= end.isoformat()]
+    # pain counts from 'moderate' up (5 on the hidden 0-10)
     rules = {
         "blood": lambda e: e["blood"] == 1,
         "fever": lambda e: e["fever"] == 1,
@@ -346,6 +372,7 @@ def _history():
         return "✔" if v == 1 else ""
 
     warn = {"soon": t("h_w_soon"), "urgent": t("h_w_urgent")}
+    # newest first. seeded demo rows have '(demo data)' as their text, so hide that
     df = pd.DataFrame(
         [
             {
@@ -365,6 +392,7 @@ def _history():
         ]
     )
     st.dataframe(df, hide_index=True, width="stretch")
+    # utf-8-sig so excel opens the hindi text properly
     st.download_button(
         t("h_download"), df.to_csv(index=False).encode("utf-8-sig"), f"chronucare_diary_{start}_{end}.csv", "text/csv"
     )

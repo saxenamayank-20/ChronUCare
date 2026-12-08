@@ -7,7 +7,7 @@ from backend.db import get_engine
 from backend.schema import metadata
 
 config = context.config
-target_metadata = metadata
+target_metadata = metadata  # what --autogenerate compares the real database against
 
 # the app passes its own engine and keeps its own logging; the alembic command line sets up logging here
 engine = config.attributes.get("engine")
@@ -22,12 +22,13 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        render_as_batch=True,
+        render_as_batch=True,  # don't know the dialect for sure here, so always batch
     )
     with context.begin_transaction():
         context.run_migrations()
 
 
+# the normal way - connect and actually run them
 def run_migrations_online() -> None:
     with (engine or get_engine()).connect() as connection:
         context.configure(

@@ -1,6 +1,7 @@
 # English + Hindi text for the rest of the patient pages (the app offers only these two for now).
 # key -> (English, Hindi). merged into i18n.S; other languages fall back to English for these keys.
 
+# {n}, {date} etc get filled in by t(key, n=...) - keep the same names in the hindi text
 PAGES = {
     # ---------- shared ----------
     "w_0": ("Don't share", "साझा न करें"),
@@ -581,6 +582,7 @@ PAGES = {
     ),
     "c_d_appts": ("Appointments & Patients", "अपॉइंटमेंट और मरीज़"),
     "c_d_research": ("Research Library", "शोध पुस्तकालय"),
+    # starter questions in the help chat (hb_sd* are the doctor ones)
     "hb_s1": ("How do I upload a prescription?", "पर्चा कैसे अपलोड करूँ?"),
     "hb_s2": ("How do I book a doctor?", "डॉक्टर कैसे बुक करूँ?"),
     "hb_s3": ("Who can see my data?", "मेरी जानकारी कौन देख सकता है?"),

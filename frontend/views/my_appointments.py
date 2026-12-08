@@ -9,9 +9,11 @@ from frontend.i18n import t, window
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
+# the specialties we have translations for, anything else shows as the backend sends it
 SPECIALTIES = ("Gastroenterologist", "General Physician", "Dietitian")
 
 
+# what the booking form pre-selects for sharing, so the patient doesn't have to pick it every time
 def _defaults():
     try:
         s = api.get("/me/settings")
@@ -39,6 +41,7 @@ def _defaults():
                 st.error(str(e))
 
 
+# past visits just say visited, upcoming ones show what the doctor can see
 def _card(a, past: bool):
     with st.container(border=True):
         c1, c2 = st.columns([3, 2])
@@ -64,6 +67,7 @@ def render():
         st.error(str(e))
         return
     today = date.today().isoformat()
+    # dates are iso strings so comparing them as text works. a completed visit counts as past even if it's today
     upcoming = [a for a in appts if a["date"] >= today and a["status"] != "completed"]
     past = sorted(
         (a for a in appts if a["date"] < today or a["status"] == "completed"),

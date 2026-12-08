@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 BACKENDS = ["sqlite"] + (["postgres"] if os.getenv("TEST_DATABASE_URL") else [])
 
 
+# module scope so each test file gets its own clean database, and it runs once per backend
 @pytest.fixture(scope="module", params=BACKENDS)
 def client(request, tmp_path_factory):
     from backend import db
@@ -27,8 +28,10 @@ def client(request, tmp_path_factory):
     os.environ["SEED_DEMO"] = "true"  # the tests use the demo doctors, on Postgres too
     from backend.main import app
 
+    # entering the client runs the app's startup, which is where the demo data gets seeded
     with TestClient(app) as c:
         yield c
+    # undo everything so the next file (or a plain run of the app) isn't left pointing at the temp stuff
     storage.use_store(None)
     if old_seed is None:
         os.environ.pop("SEED_DEMO", None)

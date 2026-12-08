@@ -26,6 +26,7 @@ CSS = """
 """
 
 
+# used as a button on_click, so the message goes in session_state and shows as a toast after the rerun
 def _log(activity: str, minutes: int):
     try:
         api.post("/me/activities", {"activity": activity, "minutes": minutes})
@@ -45,6 +46,7 @@ def render():
     if msg := st.session_state.pop("fit_flash", None):
         st.toast(msg)
 
+    # level comes from the backend based on recent diary days. 'flare' gets the orange border
     lv = p["level"]
     st.markdown(
         f'<div class="cu-plan {lv}"><h4>{escape(t(f"lv_{lv}_t"))}</h4><p>{escape(t(f"lv_{lv}"))}</p></div>',
@@ -56,11 +58,13 @@ def render():
     )
     with sugg_tab:
         cols = st.columns(2, gap="medium")
+        # k gets reused as the exercise key inside, but the column is already picked by then
         for k, ex in enumerate(p["exercises"]):
             with cols[k % 2], st.container(border=True):
                 k = ex["key"]
                 st.markdown(f"**{ex['icon']} {t('ex_' + k)}** · {t('fi_about', n=ex['minutes'])}")
                 st.markdown(f'<div class="cu-ex-why">{escape(t(f"ex_{k}_why"))}</div>', unsafe_allow_html=True)
+                # each exercise has 3 steps in the translations (ex_<key>_1..3)
                 for n in (1, 2, 3):
                     st.markdown(f"{n}. {t(f'ex_{k}_{n}')}")
                 st.button(
@@ -72,6 +76,7 @@ def render():
                 )
 
     with week_tab:
+        # progress bar width, capped at 100 and no divide by zero if there's no goal
         pct = min(100, round(100 * p["week_minutes"] / p["week_goal"])) if p["week_goal"] else 0
         stat_tiles(
             [
@@ -83,6 +88,7 @@ def render():
         st.markdown(f'<div class="cu-bar"><div style="width:{pct}%"></div></div>', unsafe_allow_html=True)
         st.caption(t("fi_goal_note"))
 
+        # log something that isn't one of the suggestions
         with st.expander(t("fi_other")):
             with st.form("log_other", clear_on_submit=True):
                 c1, c2 = st.columns([2, 1])
@@ -93,6 +99,7 @@ def render():
                     st.rerun()
 
         if p["log"]:
+            # the log stores the english name for suggested exercises, so map it back to the translated one
             names = {e["name"]: t("ex_" + e["key"]) for e in p["exercises"]}
             for a in p["log"]:
                 c1, c2 = st.columns([5, 1], vertical_alignment="center")

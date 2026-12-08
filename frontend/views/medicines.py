@@ -10,7 +10,9 @@ from frontend.i18n import t
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
+# the order the checklist is shown in
 SLOTS = ["morning", "afternoon", "evening", "night"]
+# orange 'late' pill next to overdue doses + the slot headings
 CSS = """
 <style>
 .cu-dose { display: flex; align-items: center; gap: 10px; }
@@ -21,10 +23,13 @@ CSS = """
 """
 
 
+# 'after'/'before' food -> words, empty if it doesn't matter
 def _food(f):
     return {"after": t("md_food_after"), "before": t("md_food_before")}.get(f or "", "")
 
 
+# on_change for a dose checkbox. runs before the page reruns, so an error gets parked in session_state
+# and shown further down the page
 def _tick(m_id, slot, key):
     try:
         api.post(
@@ -47,6 +52,7 @@ def _today(data):
     if not doses:
         st.info(t("md_none_today"))
     else:
+        # add up the taken flags = how many are ticked
         done = sum(d["taken"] for d in doses)
         st.progress(done / len(doses), text=t("md_progress", done=done, total=len(doses)))
         for slot in SLOTS:
@@ -55,6 +61,7 @@ def _today(data):
                 continue
             st.markdown(f'<div class="cu-slot-h">{escape(t("slot_" + slot))}</div>', unsafe_allow_html=True)
             for d in items:
+                # today's date in the key so yesterday's ticks don't hang around on a new day
                 key = f"tick_{d['medicine_id']}_{slot}_{date.today()}"
                 label = f"{d['name']} {d['dose']}".strip() + (f" · {_food(d['food'])}" if d["food"] else "")
                 c1, c2 = st.columns([6, 1], vertical_alignment="center")
@@ -63,10 +70,12 @@ def _today(data):
                     c2.markdown(f'<span class="cu-late">{escape(t("md_overdue"))}</span>', unsafe_allow_html=True)
     if msg := st.session_state.pop("med_error", None):
         st.error(msg)
+    # adherence numbers come from the backend, only shown once something has actually been due
     a = data["adherence"]
     if a["due"]:
         st.caption(t("md_adherence", taken=a["taken"], due=a["due"]))
 
+    # .ics file the phone calendar can import, so reminders pop up even when the app is closed
     with st.container(border=True):
         st.markdown(f"**{t('md_reminders')}**")
         st.caption(t("md_reminders_sub"))
@@ -78,6 +87,7 @@ def _today(data):
     st.caption(t("md_disclaimer"))
 
 
+# one line like 'daily · morning, night · after food · until ...'
 def _when(m):
     times = ", ".join(t("slot_" + s) for s in m["slots"])
     how = t("md_daily") if m["frequency"] == "daily" else f"{t('md_weekly')} ({t('wd_' + str(m['weekday']))})"
@@ -85,6 +95,7 @@ def _when(m):
     return " · ".join([how, times] + extra)
 
 
+# every medicine incl. stopped ones, with stop/restart and delete
 def _list(data):
     if not data["medicines"]:
         st.info(t("md_no_meds"))
@@ -94,6 +105,7 @@ def _list(data):
             c1, c2, c3 = st.columns([5, 1.2, 1], vertical_alignment="center")
             name = f"**💊 {m['name']}** {m['dose']}" + ("" if m["active"] else f" · _{t('md_stopped')}_")
             c1.markdown(f"{name}  \n{_when(m)}")
+            # stop just pauses it and it can be restarted later, delete gets rid of it
             if c2.button(t("md_stop") if m["active"] else t("md_restart"), key=f"act_{m['id']}", width="stretch"):
                 api.patch(f"/me/medicines/{m['id']}", {"active": not m["active"]})
                 st.rerun()
@@ -103,6 +115,7 @@ def _list(data):
     st.caption(t("md_disclaimer"))
 
 
+# prefix keeps the widget keys apart - one set per suggestion plus the by-hand form
 def _edit_fields(prefix: str, m: dict):
     """editable copy of one medicine; returns the values as typed"""
     c1, c2 = st.columns([2, 1])
@@ -124,6 +137,7 @@ def _edit_fields(prefix: str, m: dict):
         format_func=lambda f: t("md_" + f),
         key=f"{prefix}_freq",
     )
+    # only matters for weekly ones, so it's greyed out for daily
     weekday = c2.selectbox(
         t("md_weekday"),
         range(7),
@@ -141,7 +155,9 @@ def _edit_fields(prefix: str, m: dict):
     )
     c1, c2 = st.columns(2)
     start = c1.date_input(t("md_start"), date.today(), key=f"{prefix}_start")
+    # 0 days = no end date, just keeps going
     days = c2.number_input(t("md_days"), 0, 365, int(m.get("days") or 0), key=f"{prefix}_days")
+    # end_date is the last day it's taken, hence the -1
     return {
         "name": name,
         "dose": dose,
@@ -155,6 +171,7 @@ def _edit_fields(prefix: str, m: dict):
     }
 
 
+# add tab: pick an uploaded prescription and tick the medicines read from it, or type one in by hand
 def _add():
     st.markdown(f"**{t('md_from_rx')}**")
     try:
@@ -166,13 +183,14 @@ def _add():
         st.info(t("md_no_rx"))
     else:
         ids = [d["id"] for d in rx]
-        pre = st.session_state.pop("med_doc", None)
+        pre = st.session_state.pop("med_doc", None)  # set by the button on the reports page
         doc_id = st.selectbox(
             t("md_pick_rx"),
             ids,
             index=ids.index(pre) if pre in ids else 0,
             format_func=lambda i: next(f"{d['title']} · {d['doc_date']}" for d in rx if d["id"] == i),
         )
+        # backend guesses medicines from the OCR text line by line. the patient checks each one before saving
         found = api.get(f"/me/medicines/suggest/{doc_id}")["suggestions"]
         if not found:
             st.info(t("md_none_found"))
@@ -182,6 +200,7 @@ def _add():
             for n, m in enumerate(found):
                 with st.container(border=True):
                     st.caption(t("md_from_line", line=m["line"]))
+                    # doc_id in the keys so switching prescription gives fresh boxes
                     use = st.checkbox(t("md_include"), value=True, key=f"sg_{doc_id}_{n}_use")
                     vals = _edit_fields(f"sg_{doc_id}_{n}", {**m, "document_id": doc_id})
                     if use:
@@ -195,6 +214,7 @@ def _add():
             _save([vals])
 
 
+# saves them one by one. the success message goes via session_state so it survives the rerun
 def _save(meds):
     try:
         for m in meds:
@@ -208,8 +228,9 @@ def _save(meds):
 def render():
     st.markdown(CSS, unsafe_allow_html=True)
     st.header(t("md_title"))
-    if msg := st.session_state.pop("med_flash", None):
+    if msg := st.session_state.pop("med_flash", None):  # left by _save before the rerun
         st.success(msg)
+    # load once here and hand it to the tabs
     try:
         data = api.get("/me/medicines")
     except ApiError as e:

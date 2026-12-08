@@ -37,8 +37,9 @@ from frontend.views import (
     reports,
 )
 
+# has to be the first streamlit call on the page
 st.set_page_config(page_title="ChronUCare", page_icon="🩺", layout="wide", initial_sidebar_state="collapsed")
-i18n.init()
+i18n.init()  # picks the language before anything is drawn
 
 # each role has its own set of pages - a patient can never route to a doctor page and vice versa
 PAGES: dict[str, dict[str, Callable[..., None]]] = {
@@ -75,9 +76,10 @@ def medicine_reminders():
         doses = api.get("/me/medicines/checklist")
     except ApiError:
         return
+    # remembers what's already popped up this visit, so it doesn't nag on every rerun
     shown = st.session_state.setdefault("reminded", set())
     for d in doses:
-        k = (d["medicine_id"], d["slot"], str(date.today()))
+        k = (d["medicine_id"], d["slot"], str(date.today()))  # date in the key so tomorrow's doses still remind
         if d["overdue"] and k not in shown:
             shown.add(k)
             st.toast(f"💊 {d['name']} {d['dose']} · {d['time']}", duration="long")
@@ -87,36 +89,41 @@ def logout():
     try:
         api.post("/auth/logout", {})
     except ApiError:
-        pass
+        pass  # server down or token already gone - log out on this side anyway
     role = st.session_state.auth["role"]
     lang = i18n.lang()
+    # wipe everything except the chosen language
     st.session_state.clear()
     st.session_state.lang = lang
     st.query_params["role"] = role  # back to the same login page
     st.rerun()
 
 
+# first thing: make sure the backend is awake (render free plan sleeps)
 if not api.wake_up():
     st.error("The server isn't answering. Please refresh the page in a minute.")
     st.stop()
 
 user = st.session_state.get("auth")
 if not user:
+    # ?role= in the url picks which login page (and colours) to show
     inject_css(st.query_params.get("role", "patient"))
     login.render()
     st.stop()
 
 inject_css(user["role"])
+# keep the role in the url so a refresh / logout lands on the right login page
 st.query_params["role"] = user["role"]
 pages = PAGES[user["role"]]
 page = st.session_state.get("page") or "home"
-if page not in pages:
+if page not in pages:  # e.g. a page name left over from another role - just go home
     page = st.session_state.page = "home"
 
 top_bar(user, logout)
 helpbot.render(user["role"])
 if user["role"] == "patient":
     medicine_reminders()
+# home gets the user, every other page gets a back button and finds what it needs itself
 if page == "home":
     pages["home"](user)
 else:

@@ -4,21 +4,25 @@
 from datetime import date, timedelta
 
 
+# average that skips blanks, None if nothing was logged
 def _avg(vals):
     vals = [v for v in vals if v is not None]
     return round(sum(vals) / len(vals), 1) if vals else None
 
 
+# "2024-03-05" -> "05 Mar"
 def _fmt(d: str) -> str:
     return date.fromisoformat(d).strftime("%d %b")
 
 
+# compares this week (last 7 days) with the week before. each note is (level, key, values)
 def symptom_notes(entries: list[dict], period_days: int, today: date | None = None) -> list[tuple]:
     today = today or date.today()
     if not entries:
         return []
     out = []
 
+    # entries from b days ago up to a days ago, both ends included
     def wk(a, b):
         return [
             e
@@ -67,10 +71,12 @@ def symptom_notes(entries: list[dict], period_days: int, today: date | None = No
     if urgency:
         out.append(("info", "n_urgency", {"n": urgency}))
 
+    # this week's sleep, or all entries if nothing was logged this week
     sleep = _avg([e["sleep_quality"] for e in this_wk or entries])
     if sleep is not None and sleep < 5:
         out.append(("info", "n_sleep_low", {"a": sleep}))
 
+    # nudge if they logged less than ~70% of the days
     if len(entries) < period_days * 0.7:
         out.append(("info", "n_logged", {"n": len(entries), "of": period_days}))
     return out
@@ -80,6 +86,7 @@ def lab_notes(values: list[dict], tests: dict) -> list[tuple]:
     """one note per test: latest value vs the usual range, plus the change since the previous value"""
     out = []
     for key, meta in tests.items():
+        # id breaks the tie when two results have the same date
         vs = sorted((v for v in values if v["test"] == key), key=lambda v: (v["date"], v["id"]))
         if not vs:
             continue
@@ -98,6 +105,7 @@ def lab_notes(values: list[dict], tests: dict) -> list[tuple]:
             level, k = "warn", "l_low"
         else:
             level, k = "good", "l_ok"
+        # only mention a change if the value actually moved
         change = None
         if len(vs) > 1 and vs[-2]["value"] != last["value"]:
             prev = vs[-2]
@@ -109,5 +117,6 @@ def lab_notes(values: list[dict], tests: dict) -> list[tuple]:
     return out
 
 
+# 5.0 -> 5 so the text doesn't say "5.0 mg/L"
 def _num(x: float):
     return int(x) if float(x).is_integer() else round(x, 1)

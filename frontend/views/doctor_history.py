@@ -1,4 +1,4 @@
-# Doctor's patient history list.
+# doctor's patient history: everyone seen in the last year, one row per patient
 from datetime import date, timedelta
 
 import pandas as pd
@@ -13,11 +13,14 @@ def render_history():
     appts = _load()
     if appts is None:
         return
+    # dates are iso strings, so plain string compare works for before/after
     today, year_ago = date.today().isoformat(), (date.today() - timedelta(days=365)).isoformat()
+    # past visits only, plus today's ones if they're already marked completed
     past = [a for a in appts if year_ago <= a["date"] <= today and (a["date"] < today or a["status"] == "completed")]
     if not past:
         st.info("No patients seen in the last year.")
         return
+    # group visits by patient, the "(demo patient)" tag is just noise here
     patients: dict[int, dict] = {}
     # sort DESC so visits[0] = most recent, visits[-1] = oldest for each patient
     for a in sorted(past, key=lambda a: (a["date"], a["time"]), reverse=True):
@@ -25,6 +28,7 @@ def render_history():
             a["patient_id"], {"name": a["patient_name"].replace(" (demo patient)", ""), "visits": []}
         )
         p["visits"].append(a)
+    # plain substring match on the name, empty search matches everyone
     q = st.text_input("Search patient", placeholder="Name").strip().lower()
     # most recently seen patient at top
     found = sorted(
@@ -47,12 +51,15 @@ def render_history():
             for p in found
         ]
     )
+    # on_select="rerun": clicking a row reruns the script and the picked row shows up in ev.selection
     ev = st.dataframe(
         df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="hist_table"
     )
     if ev.selection.rows:
+        # always opens their most recent visit's file
         _open(found[ev.selection.rows[0]]["visits"][0]["id"], "history")
 
 
+# app.py's page table calls render()
 def render():
     render_history()

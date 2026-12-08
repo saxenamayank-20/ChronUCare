@@ -9,14 +9,17 @@ from frontend.services.api_client import ApiError
 
 
 def render(user):
+    # need both up front, if either fails there's nothing useful to show
     try:
         me = api.get("/doctor/me")
         appts = api.get("/doctor/appointments")
     except ApiError as e:
         st.error(str(e))
         return
+    # drop the "(Demo)" tag from the seeded doctor names
     hero(f"Good to see you, {me['name'].replace(' (Demo)', '')}.", f"{me['specialty']} · {me['clinic']}, {me['area']}")
 
+    # receptionists can't log in without this id, so make it hard to miss
     st.info(
         f"🪪 **Your Doctor ID is {me['id']}** — share this number with your receptionist. "
         f"They need it along with their username and password to log in to the clinic queue.",
@@ -24,6 +27,7 @@ def render(user):
     )
 
     today = date.today().isoformat()
+    # iso date strings compare fine as text. api sends these sorted by date+time, so upcoming[0] is the next one
     upcoming = [a for a in appts if a["date"] >= today and a["status"] != "completed"]
     shared = [a for a in upcoming if a["consent_share"]]
     stat_tiles(
@@ -36,7 +40,9 @@ def render(user):
     st.write("")
 
     nxt = upcoming[0] if upcoming else None
+    # attention flags come from the backend (worse week, blood, fever, urgent warning in the shared diary)
     attention = sum(bool(a["attention"]) for a in upcoming)
+    # unique patients for the history card badge: anyone with a completed visit, or a past one this year
     seen = len(
         {
             a["patient_id"]
@@ -45,6 +51,7 @@ def render(user):
             or (a["date"] < today and a["date"] >= (date.today() - timedelta(days=365)).isoformat())
         }
     )
+    # card keys double as page names - clicking a card sets st.session_state.page to its key
     card_grid(
         [
             {

@@ -5,6 +5,7 @@ import re
 from datetime import date, timedelta
 from typing import Any
 
+# number words in english, hinglish and hindi -> digits
 NUM_WORDS = {
     "one": 1,
     "two": 2,
@@ -43,6 +44,7 @@ NUM_WORDS = {
     "नौ": 9,
     "दस": 10,
 }
+# a 1-2 digit number or any of the words above (the \b is only at the start)
 NUM = r"\b(\d{1,2}|" + "|".join(NUM_WORDS) + r")"
 
 # english/hinglish words, then hindi, marathi, bengali, tamil, telugu
@@ -61,7 +63,7 @@ STOOL_WORDS = [
     "dast",
     "latrine",
     "poop",
-    "gaya",
+    "gaya",  # "3 baar gaya" = went 3 times
     "gayi",
     "gya",
     "gyi",
@@ -110,10 +112,13 @@ BLOOD_WORDS = [
     "రక్తం",
     "రక్త",
 ]
+# fever and pain words, common typos included
 FEVER_WORDS = ["fever", "feaver", "fevar", "bukhar", "bukhaar", "temperature", "बुखार", "ताप", "জ্বর", "காய்ச்சல்", "జ్వరం"]
 PAIN_WORDS = ["pain", "dard", "cramp", "cramps", "ache", "aching", "दर्द", "दुख", "वेदना", "ব্যথা", "ব্যাথা", "வலி", "నొప్పి"]
+# "times" in hindi, marathi, bengali, tamil and telugu, comes after the number
 TIMES_WORDS = ["बार", "वेळा", "वेळ", "বার", "முறை", "தடவை", "సార్లు", "సారి"]
 YESTERDAY = ["yesterday", "kal", "कल", "काल", "গতকাল", "কাল", "நேற்று", "నిన్న"]
+# couldn't hold it in / had to rush
 URGENCY_WORDS = [
     "urgency",
     "urgent",
@@ -125,6 +130,7 @@ URGENCY_WORDS = [
     "hold nahi",
 ]
 SLEEP_WORDS = ["sleep", "slept", "neend", "nind", "नींद", "नीन्द", "झोप", "ঘুম", "தூக்கம்", "நித்திரை", "నిద్ర"]
+# words that flip a clause to "no" ("no blood", "khoon nahi")
 NEG_WORDS = [
     "no",
     "not",
@@ -152,6 +158,7 @@ NEG_WORDS = [
     "లేదు",
     "లేవు",
 ]
+# how the sleep was, bad then good
 SLEEP_BAD = [
     "bad",
     "badly",
@@ -199,6 +206,7 @@ SLEEP_GOOD = [
     "బాగుంది",
 ]
 
+# pain strength words for when there's no number: unbearable 10, severe 8, moderate 5, mild 3
 UNBEARABLE = [
     "unbearable",
     "worst",
@@ -256,6 +264,7 @@ MILD = [
     "తేలికపాటి",
 ]
 
+# mood words, english / hinglish only
 LOW_MOOD = ["sad", "low", "udaas", "udas", "depressed", "anxious", "stressed", "tension", "dukhi", "upset", "irritated"]
 GOOD_MOOD = ["happy", "khush", "great", "positive", "relaxed"]
 
@@ -281,6 +290,7 @@ MUCUS_WORDS = [
     "జిగట",
     "బంక",
 ]
+# watery / loose stool, lots of spellings
 WATERY_WORDS = [
     "watery",
     "watry",
@@ -310,6 +320,7 @@ WATERY_WORDS = [
     "నీళ్ల",
     "విరేచన",
 ]
+# constipation / hard stool
 HARD_WORDS = [
     "hard stool",
     "constipation",
@@ -343,6 +354,7 @@ APPETITE_WORDS = [
     "பசி",
     "ఆకలి",
 ]
+# "didn't eat" type phrases count as very poor appetite even without the word appetite
 NO_EAT = [
     "didn't eat",
     "did not eat",
@@ -354,6 +366,7 @@ NO_EAT = [
     "कुछ नहीं खाया",
     "खाल्ले नाही",
 ]
+# "not at all" words -> very poor, "less" words -> less
 VERY_POOR = ["at all", "bilkul", "hardly", "zara bhi", "बिल्कुल", "ज़रा भी", "अजिबात"]
 LESS = ["less", "kam", "low", "poor", "kum", "कम", "कमी", "কম", "குறைவு", "తక్కువ"]
 NAUSEA_WORDS = [
@@ -417,6 +430,7 @@ TIRED_WORDS = [
     "అలసట",
     "బలహీనం",
 ]
+# a medicine word + a missed word in the same clause = missed dose
 MED_WORDS = [
     "medicine",
     "medicines",
@@ -459,6 +473,7 @@ MISSED_WORDS = [
     "మిస్",
     "మర్చి",
 ]
+# NSAIDs, including the common indian brand names (brufen, combiflam, voveran)
 PAINKILLER_WORDS = [
     "painkiller",
     "painkillers",
@@ -480,6 +495,7 @@ PAINKILLER_WORDS = [
     "வலி நிவாரணி",
     "నొప్పి మందు",
 ]
+# ate out / junk / spicy food
 OUTSIDE_FOOD_WORDS = [
     "outside food",
     "street food",
@@ -507,6 +523,7 @@ OUTSIDE_FOOD_WORDS = [
     "హోటల్",
     "బయటి ఆహారం",
 ]
+# symptoms outside the gut that doctors ask about: joints, mouth ulcers, eyes, skin
 OTHER_SYMPTOMS = {
     "joints": [
         "joint",
@@ -564,16 +581,20 @@ OTHER_SYMPTOMS = {
 }
 
 
+# "5" or "paanch" -> 5
 def _num(tok):
     return int(tok) if tok.isdigit() else NUM_WORDS.get(tok)
 
 
 # indian scripts use combining vowel signs that python's \b doesn't treat as word characters,
 # so for them a word must START a token (suffixes like रक्तस्राव / ரத்தம்தான் are fine)
+# _EDGE = nothing but a space / punctuation / start of text right before, _END = same right after
 _EDGE = r"(?<![^\s,.;:!?।()/-])"
 _END = r"(?![^\s,.;:!?।()/-])"
 
 
+# ascii words get the normal \b, indian script words use the edges above.
+# exact=True also makes the word end there, not just start
 def _pat(w, exact=False):
     if w.isascii():
         return r"\b" + re.escape(w) + r"\b"
@@ -584,12 +605,15 @@ def _has(text, words, exact=False):
     return any(re.search(_pat(w, exact), text) for w in words)
 
 
+# exact so a short one like না doesn't match the start of a longer word
 def _negated(clause):
     return _has(clause, NEG_WORDS, exact=True)
 
 
 def _clauses(text):
     # split into small pieces so "no fever, blood yes" doesn't get mixed up
+    # splits on punctuation (incl. the hindi full stop) and joining words: and / nd / n / & / then / also /
+    # aur / but / lekin, plus "and" in hindi, marathi, bengali, tamil and telugu
     parts = re.split(
         r"[,.;\n!।]|\band\b|\bnd\b|\bn\b|&|\bthen\b|\balso\b|\baur\b|\bbut\b|\blekin\b|\sऔर\s|\sआणि\s|\sএবং\s|\sமற்றும்\s|\sమరియు\s",
         text,
@@ -599,6 +623,7 @@ def _clauses(text):
 
 def extract(text: str, today: date | None = None) -> dict:
     today = today or date.today()
+    # curly apostrophe from phone keyboards -> normal one, so "didn't" still matches
     t = (text or "").lower().replace("’", "'")
     out: dict[str, Any] = {
         "date": today.isoformat(),
@@ -610,8 +635,8 @@ def extract(text: str, today: date | None = None) -> dict:
         "sleep_quality": None,
         "mood": None,
     }
-    unclear = []
-    extra: dict[str, Any] = {}
+    unclear = []  # codes for the bits we couldn't work out
+    extra: dict[str, Any] = {}  # answers to the doctor's extra questions (see diary_questions.py)
 
     # "kal" in a diary almost always means yesterday
     if _has(t, YESTERDAY, exact=True):
@@ -622,6 +647,7 @@ def extract(text: str, today: date | None = None) -> dict:
         m = (
             re.search(NUM + r"\s*(?:baar|bar|times?|x)\b", c)
             or re.search(NUM + r"\s*(?:loose\s+)?(?:motions?|stools?)\b", c)
+            # number (digits or hindi number words) followed by "times" in an indian language
             or re.search(
                 r"(\d{1,2}|"
                 + "|".join(w for w in NUM_WORDS if not w.isascii())
@@ -631,9 +657,11 @@ def extract(text: str, today: date | None = None) -> dict:
                 c,
             )
         )
+        # only if stool is mentioned somewhere in the text, and not in a pain clause ("pain 3 times" isn't stool)
         if m and _has(t, STOOL_WORDS) and not _has(c, PAIN_WORDS):
             out["stool_count"] = _num(m.group(1))
 
+        # mentioned = yes, unless the same clause has a no / nahi in it
         if _has(c, BLOOD_WORDS):
             out["blood"] = 0 if _negated(c) else 1
 
@@ -641,6 +669,7 @@ def extract(text: str, today: date | None = None) -> dict:
             out["fever"] = 0 if _negated(c) else 1
 
         if _has(c, URGENCY_WORDS):
+            # "rok nahi" / "hold nahi" have nahi in them but mean yes, couldn't hold it
             out["urgency"] = 0 if (_negated(c) and not _has(c, ["rok nahi", "hold nahi"])) else 1
 
         _doctor_answers(c, extra)
@@ -650,11 +679,14 @@ def extract(text: str, today: date | None = None) -> dict:
         not_tummy = _has(c, PAINKILLER_WORDS) or any(_has(c, w) for w in OTHER_SYMPTOMS.values())
         if _has(c, PAIN_WORDS) and not not_tummy:
             pain_re = "|".join(re.escape(w) for w in PAIN_WORDS)
+            # "6/10", or a number a few chars after a pain word ("dard me 7"), or just before one ("7 pain")
             m = (
                 re.search(r"(\d{1,2})\s*/\s*10", c)
                 or re.search(r"(?:" + pain_re + r")\D{0,8}?(\d{1,2})(?!\d)", c)
                 or re.search(r"(?<!\d)(\d{1,2})\D{0,6}(?:" + pain_re + ")", c)
             )
+            # over 10 isn't a pain score, so it falls through to the words.
+            # no number: "no pain" -> 0 (unless it also says unbearable), then strength words, else ask
             if m and int(m.group(1)) <= 10:
                 out["pain"] = int(m.group(1))
             elif _negated(c) and not _has(c, UNBEARABLE):
@@ -670,6 +702,7 @@ def extract(text: str, today: date | None = None) -> dict:
             else:
                 unclear.append("pain_level")
 
+        # sleep: bad 3, good 8, just mentioned 5
         if _has(c, SLEEP_WORDS):
             if _has(c, SLEEP_BAD):
                 out["sleep_quality"] = 3
@@ -679,6 +712,7 @@ def extract(text: str, today: date | None = None) -> dict:
                 out["sleep_quality"] = 5
         else:
             # mood - skipped in the sleep clause so "neend achhi" isn't counted as mood
+            # low mood is ignored if the clause is about pain
             if _has(c, LOW_MOOD) and not _has(c, PAIN_WORDS):
                 out["mood"] = 3
             elif _has(c, GOOD_MOOD) or (
@@ -692,22 +726,26 @@ def extract(text: str, today: date | None = None) -> dict:
         unclear.append("stool_count")
     if all(v is None for k, v in out.items() if k != "date") and not extra:
         unclear.append("nothing")
+    # the same symptom can get added from more than one clause
     if extra.get("other_symptoms"):
         extra["other_symptoms"] = sorted(set(extra["other_symptoms"]))
 
     return {"fields": out, "extra": extra, "unclear": unclear}
 
 
+# mentioned = yes, with a negative word = no
 def _yes_no(c):
     return "no" if _negated(c) else "yes"
 
 
 def _doctor_answers(c, extra):
     """fills the answers to the doctor's usual questions from one clause"""
+    # night only counts with a stool word or "woke up", otherwise "slept well at night" would count
     if _has(c, NIGHT_WORDS) and (_has(c, STOOL_WORDS) or _has(c, ["woke", "wake", "utha", "uthna", "उठ"])):
         extra["night"] = _yes_no(c)
     if _has(c, MUCUS_WORDS):
         extra["mucus"] = _yes_no(c)
+    # only one stool form per clause: hard, then watery, then normal
     if _has(c, HARD_WORDS):
         extra["stool_form"] = "hard"
     elif _has(c, WATERY_WORDS) and not _negated(c):
@@ -727,6 +765,7 @@ def _doctor_answers(c, extra):
         extra["tired"] = _yes_no(c)
     if _has(c, PAINKILLER_WORDS):
         extra["painkiller"] = _yes_no(c)
+    # a painkiller clause isn't checked for missed dose - "missed painkiller" isn't the IBD medicine
     elif _has(c, MED_WORDS) and _has(c, MISSED_WORDS):
         extra["missed_dose"] = _yes_no(c)
     if _has(c, OUTSIDE_FOOD_WORDS):

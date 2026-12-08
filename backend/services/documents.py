@@ -1,4 +1,4 @@
-# reports & prescriptions: files go to the store in storage.py (a local folder, or a private R2 bucket when deployed)
+# reports & prescriptions: files go to the store in storage.py (local folder, the database, or a private R2 bucket)
 # and are never served directly - only through the logged-in API.
 # text is read with OCR (RapidOCR, runs offline) so it can be read and searched.
 import io
@@ -8,8 +8,8 @@ from pathlib import Path
 from backend.db import get_conn, one, rows
 from backend.services import labs, storage
 
-MAX_BYTES = 10 * 1024 * 1024
-MAX_PDF_PAGES = 5
+MAX_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_PDF_PAGES = 5  # only the first few pages get read, OCR is slow
 KINDS = {"report": "Lab / test report", "scan": "Scan / imaging", "prescription": "Prescription", "other": "Other"}
 
 # what the file really is, from its first bytes (not the name the browser sent)
@@ -20,7 +20,7 @@ MAGIC = [
     (b"RIFF", "image/webp", ".webp"),
 ]
 
-_ocr = None
+_ocr = None  # the OCR model is heavy, so it's only loaded the first time it's needed
 
 
 class BadFile(Exception):
@@ -29,6 +29,7 @@ class BadFile(Exception):
 
 def sniff(data: bytes):
     for magic, mime, ext in MAGIC:
+        # RIFF is also used by wav/avi, so for webp check the "WEBP" tag a few bytes in too
         if data.startswith(magic) and (magic != b"RIFF" or data[8:12] == b"WEBP"):
             return mime, ext
     raise BadFile("Please upload a photo (JPG, PNG, WEBP) or a PDF.")
@@ -47,6 +48,7 @@ def _ocr_image(img) -> str:
     import numpy as np
 
     res, _ = _engine()(np.array(img.convert("RGB")))
+    # each result is (box, text, confidence) - drop the shaky guesses below 0.5
     return "\n".join(r[1] for r in (res or []) if r[2] >= 0.5)
 
 
@@ -68,16 +70,17 @@ def read_text(data: bytes, mime: str) -> tuple[str, str]:
             from PIL import Image, ImageOps
 
             img = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))  # phone photos come rotated
-            img.thumbnail((2200, 2200))
+            img.thumbnail((2200, 2200))  # big phone photos just make OCR slower, not better
             text = _ocr_image(img).strip()
         return text, ("ok" if text else "empty")
-    except Exception:
+    except Exception:  # a broken file shouldn't stop the upload, it just gets saved without text
         return "", "failed"
 
 
 def save(
     patient_id: int, data: bytes, filename: str | None, kind: str, title: str, doc_date: str, shared: bool
 ) -> dict:
+    # check size and real file type before doing anything heavy with it
     if len(data) > MAX_BYTES:
         raise BadFile("That file is bigger than 10 MB. Please upload a smaller photo or PDF.")
     if not data:
@@ -89,6 +92,7 @@ def save(
     stored = f"{uuid.uuid4().hex}{ext}"  # random name: nothing about the patient or the file in it
     storage.get_store().put(storage.key_for(patient_id, stored), data, mime)
 
+    # the name the browser sent is kept only for showing/downloading, trimmed to just the file name
     conn = get_conn()
     doc_id = conn.insert(
         "INSERT INTO documents (patient_id, kind, title, doc_date, filename, stored_name, mime, size, ocr_text, "
@@ -116,12 +120,14 @@ def save(
     return saved
 
 
+# no stored_name here - the API never needs to tell anyone where the file sits
 FIELDS = "id, kind, title, doc_date, filename, mime, size, ocr_text, ocr_status, shared, created_at"
 
 
 def list_for(
     patient_id: int, kind: str | None = None, shared_only: bool = False, since: str | None = None
 ) -> list[dict]:
+    # shared_only + since is what a doctor gets to see, depending on what the patient agreed to at booking
     sql = f"SELECT {FIELDS} FROM documents WHERE patient_id = ?"
     args: list[object] = [patient_id]
     if since:
@@ -137,6 +143,7 @@ def get(patient_id: int, doc_id: int) -> dict | None:
     return one(f"SELECT {FIELDS} FROM documents WHERE id = ? AND patient_id = ?", (doc_id, patient_id))
 
 
+# (bytes, mime, original name) for downloading, or None if it's not this patient's or the file is gone
 def file_bytes(patient_id: int, doc_id: int):
     d = one("SELECT stored_name, mime, filename FROM documents WHERE id = ? AND patient_id = ?", (doc_id, patient_id))
     if not d:
@@ -146,6 +153,7 @@ def file_bytes(patient_id: int, doc_id: int):
 
 
 def update(patient_id: int, doc_id: int, changes: dict) -> dict | None:
+    # only these fields can be changed, and None means "leave as is"
     allowed = {
         k: v for k, v in changes.items() if k in ("title", "kind", "doc_date", "ocr_text", "shared") and v is not None
     }
@@ -156,12 +164,14 @@ def update(patient_id: int, doc_id: int, changes: dict) -> dict | None:
     if allowed:
         conn = get_conn()
         conn.execute(
+            # column names come from the fixed list above, never from the request, so the f-string is safe
             f"UPDATE documents SET {', '.join(k + ' = ?' for k in allowed)} WHERE id = ? AND patient_id = ?",
             (*allowed.values(), doc_id, patient_id),
         )
         conn.commit()
         conn.close()
     d = get(patient_id, doc_id)
+    # anything that changes the lab values -> redo them (or drop them if it's not a report any more)
     if d and ("ocr_text" in allowed or "kind" in allowed or "doc_date" in allowed):
         if d["kind"] in ("report", "other"):  # text fixed by the patient -> read the values again
             labs.save_from_document(patient_id, doc_id, d["ocr_text"] or "", d["doc_date"])
@@ -174,6 +184,7 @@ def delete(patient_id: int, doc_id: int) -> bool:
     d = one("SELECT stored_name FROM documents WHERE id = ? AND patient_id = ?", (doc_id, patient_id))
     if not d:
         return False
+    # file first, then its lab values, then the row
     storage.get_store().delete(storage.key_for(patient_id, d["stored_name"]))
     labs.delete_for_document(patient_id, doc_id)
     conn = get_conn()

@@ -1,4 +1,5 @@
-# Doctor's appointment-scoped patient details screen.
+# the patient file a doctor opens from one of the lists. everything here belongs to one appointment -
+# the doctor only sees what the patient chose to share when they booked it
 import json
 from datetime import date
 from html import escape
@@ -14,12 +15,14 @@ from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 from frontend.views.doctor_common import _shared
 
+# labels for the document kinds the backend stores
 KINDS = {
     "prescription": "💊 Prescription",
     "report": "🧪 Lab / test report",
     "scan": "🩻 Scan / imaging",
     "other": "📄 Other",
 }
+# at-a-glance box + follow-up note. var(--card) etc come from the main css in layout.py
 CSS = """
 <style>
 .cu-glance { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
@@ -30,14 +33,18 @@ CSS = """
 </style>
 """
 ICON = {"warn": "⚠️", "good": "✅", "info": "ℹ️"}
+# notes.py hands back text keys + levels. the doctor side always reads them in english,
+# and DOCTOR_WORDING swaps out lines written for the patient ("please tell your doctor")
 DOCTOR_WORDING = {"n_blood_recent": "Blood on {n} of the last 7 days."}
 
 
+# english text for a notes key, doctor wording first
 def en(key, **kw):
     return DOCTOR_WORDING.get(key, S[key][0]).format(**kw)
 
 
 # ---------- patient file ----------
+# the extra diary answers are stored as a json string - turn them into one readable line, bad json -> empty
 def _answers_text(raw) -> str:
     try:
         x = json.loads(raw) if raw else {}
@@ -52,6 +59,8 @@ def _days(n):
     return f"{n} day{'s' if n != 1 else ''}"
 
 
+# one line per lab test: latest vs usual range, plus the change since last time.
+# skip_ok drops the in-range ones so the glance box only shows stuff worth looking at
 def _lab_lines(labs, skip_ok=False):
     out = []
     for lvl, k, v, change in lab_notes(labs.get("values", []), labs.get("tests", {})):
@@ -68,10 +77,13 @@ def _glance(r) -> list[tuple[str, str]]:
     if r.get("symptoms_shared"):
         days = r["appointment"]["share_symptoms_days"]
         for lvl, k, v in symptom_notes(r["entries"], days, date.fromisoformat(r["window_end"])):
+            # n_logged ("you logged x of y days") is a nudge for the patient, not useful here
             if k != "n_logged":
                 out.append((lvl, en(k, **v)))
+        # answers to the doctor's usual questions, e.g. "woke up at night: 3 days"
         for i in r["summary"]["extras"]["items"]:
             out.append(("info", f"{i['label']}: {_days(i['days'])}"))
+        # only shows if some dose was actually due in the last week
         a7 = (r.get("medicines") or {}).get("adherence_7", {})
         if a7.get("due"):
             missed = a7["due"] - a7["taken"]
@@ -87,15 +99,18 @@ def _glance(r) -> list[tuple[str, str]]:
     return out
 
 
+# text is escaped since it goes in as raw html
 def _box(lines):
     if lines:
         body = "".join(f'<div class="{lvl}">{ICON[lvl]} {escape(text)}</div>' for lvl, text in lines)
         st.markdown(f'<div class="cu-glance">{body}</div>', unsafe_allow_html=True)
 
 
+# summary tab: follow-up from the last visit, headline numbers, the glance box, likely questions
 def _summary_tab(r):
     a = r["appointment"]
     lv = r.get("last_visit")
+    # last_visit = the patient's previous visit with this doctor, so the doctor can pick up from there
     follow = (
         f"<b>Last visit with you:</b> {lv['date']} {lv['time']}: {escape(lv['reason'] or 'no reason given')}. "
         "Follow up on this today."
@@ -123,6 +138,7 @@ def _summary_tab(r):
             st.write(f"- {q}")
 
 
+# symptoms tab: this week vs last week, the charts, and the raw diary table
 def _symptoms_tab(r, appt_id):
     if not r.get("symptoms_shared"):
         st.info("The patient did not share their symptom diary for this visit.")
@@ -135,6 +151,7 @@ def _symptoms_tab(r, appt_id):
         f"Diary from {s['from']} to {s['to']} ({days} days shared). This week: {tw['avg_stool']} visits/day, "
         f"pain {tw['avg_pain']}. Last week: {lw['avg_stool']} visits/day, pain {lw['avg_pain']}."
     )
+    # key has to be unique per appointment or streamlit complains about duplicate chart ids
     trend_charts(r["entries"], f"doc_{appt_id}")
     ex = s.get("extras") or {}
     if ex.get("items"):
@@ -143,6 +160,7 @@ def _symptoms_tab(r, appt_id):
     with st.expander("Diary entries"):
         df = pd.DataFrame(r["entries"])
         if not df.empty:
+            # rows might not have an extra column at all
             df["answers"] = df["extra"].apply(_answers_text) if "extra" in df else ""
             df = df[
                 [
@@ -159,9 +177,11 @@ def _symptoms_tab(r, appt_id):
                     "flags",
                 ]
             ]
+            # newest entry first
             st.dataframe(df.iloc[::-1], hide_index=True, width="stretch")
 
 
+# each shared doc in an expander: the original on the left, ocr text on the right
 def _documents(appt_id, docs):
     st.markdown("**Reports & prescriptions**")
     if not docs:
@@ -171,6 +191,7 @@ def _documents(appt_id, docs):
         with st.expander(f"{KINDS.get(d['kind'], KINDS['other'])} · {d['title']} · {d['doc_date']}"):
             left, right = st.columns([1, 1.3], gap="medium")
             try:
+                # files come through the api (doctor has to be allowed to see it), not a direct link
                 data = api.get_bytes(f"/doctor/appointments/{appt_id}/documents/{d['id']}/file")
             except ApiError as e:
                 st.error(str(e))
@@ -189,9 +210,11 @@ def _documents(appt_id, docs):
                 st.caption("Read automatically by OCR; check against the original.")
 
 
+# reports tab has two sub tabs: what's been shared, and uploading this visit's prescription
 def _reports_tab(r, appt_id):
     linked = r.get("appointment_prescriptions", [])
     regular = r.get("documents", [])
+    # shared docs + prescriptions linked to this visit, deduped by id so nothing shows twice
     by_id = {d["id"]: d for d in [*regular, *linked]}
     docs = list(by_id.values())
     shared_tab, add_tab = page_tabs(
@@ -209,6 +232,7 @@ def _reports_tab(r, appt_id):
         labs = r.get("labs") or {"values": [], "tests": {}}
         values, tests = labs["values"], labs["tests"]
         if values:
+            # only chart tests that actually have values, two charts per row
             present = [k for k in tests if any(v["test"] == k for v in values)]
             cols = st.columns(2, gap="medium")
             for n, k in enumerate(present):
@@ -221,6 +245,7 @@ def _reports_tab(r, appt_id):
 
     with add_tab:
         st.caption("Upload a prescription for this visit — it will appear in the patient's Reports & Prescriptions.")
+        # clear_on_submit resets the uploader once it's been sent
         with st.form(f"doc_rx_{appt_id}", clear_on_submit=True):
             f = st.file_uploader("Prescription PDF or image", type=["pdf", "jpg", "jpeg", "png", "webp"])
             title = st.text_input("Document name", value="Prescription")
@@ -229,6 +254,7 @@ def _reports_tab(r, appt_id):
             if not f:
                 st.warning("Choose a file first.")
             else:
+                # backend saves the file and runs ocr on it, can take a few seconds
                 with st.spinner("Saving prescription and reading its text…"):
                     try:
                         doc = api.post_file(
@@ -250,6 +276,7 @@ def _reports_tab(r, appt_id):
                         st.error(str(e))
 
 
+# medicine reminder slots -> what the doctor sees in the When column
 SLOT_NAMES = {
     "morning": "Morning 8:00",
     "afternoon": "Afternoon 14:00",
@@ -258,6 +285,7 @@ SLOT_NAMES = {
 }
 
 
+# medicines tab. it rides along with the diary consent, there's no separate share option
 def _medicines_tab(r):
     if not r.get("symptoms_shared"):
         st.info("Medicines are shared together with the symptom diary, which the patient did not share.")
@@ -266,6 +294,7 @@ def _medicines_tab(r):
     if not m.get("list"):
         st.info("The patient hasn't added any medicines in ChronUCare.")
         return
+    # doses taken vs due, counted from the patient's checklist ticks
     a7, a30 = m["adherence_7"], m["adherence_30"]
     c1, c2 = st.columns(2)
     c1.metric("Doses taken, last 7 days", f"{a7['taken']} / {a7['due']}" if a7["due"] else "—")
@@ -307,6 +336,7 @@ def _medicines_tab(r):
         st.caption("No missed doses.")
 
 
+# the patient's other visits with this doctor, past and upcoming
 def _visits_tab(r):
     if not r["visits"]:
         st.caption("No other visits with you.")
@@ -328,6 +358,7 @@ def _visits_tab(r):
     )
 
 
+# the main screen. which appointment + where "back" goes are put in session_state by _open in doctor_common
 def render_patient():
     st.markdown(CSS, unsafe_allow_html=True)
     appt_id = st.session_state.get("doctor_appt")
@@ -349,10 +380,12 @@ def render_patient():
     st.markdown(
         f"**Visit:** {a['date']} at {a['time']}  ·  **Reason:** {a.get('reason') or '—'}  ·  **Shared:** {_shared(a)}"
     )
+    # nothing shared for this visit - only the visit list makes sense then
     if not r["shared"]:
         st.info("The patient did not share their diary or reports for this visit.")
         _visits_tab(r)
         return
+    # page_tabs keeps the same tab open across reruns (after an upload etc)
     tabs = page_tabs(["📋 Summary", "📈 Symptoms", "🧪 Reports", "💊 Medicines", "🕘 Visits"], f"dr_tab_{appt_id}")
     with tabs[0]:
         _summary_tab(r)

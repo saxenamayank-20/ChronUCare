@@ -1,4 +1,4 @@
-# Receptionist dashboard: clinic queue and visit close-out workflow.
+# receptionist dashboard: queue numbers and the two cards (upcoming, history)
 import streamlit as st
 
 from frontend.components.layout import card_grid, footer, hero, stat_tiles
@@ -6,6 +6,7 @@ from frontend.views.receptionist_common import appointments
 
 
 def render(user):
+    # or [] so a failed call still draws the page (the error is already shown)
     upcoming = appointments() or []
     history = appointments(history=True) or []
     hero(f"Welcome, {user['name']}.", "Clinic reception · appointment check-in and prescription filing")
@@ -13,6 +14,7 @@ def render(user):
         [
             ("Upcoming patients", len(upcoming)),
             ("Completed visits", sum(a["status"] == "completed" for a in history)),
+            # completed visits still missing a prescription scan
             ("Prescriptions to scan", sum(not a["has_prescription"] for a in history if a["status"] == "completed")),
         ]
     )

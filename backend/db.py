@@ -1,11 +1,11 @@
-# database access through SQLAlchemy Core: SQLite on your machine, Postgres (Neon) when deployed.
+# all the database stuff, through SQLAlchemy Core: SQLite on my machine, Postgres (Neon) when deployed.
 #   DATABASE_URL not set -> backend/data/chronucare.db (local file, no server needed)
 #   DATABASE_URL set     -> that database, e.g. the postgresql://... link Neon gives you
-# The tables live in backend/schema.py and are created/changed only by Alembic migrations
-# (backend/migrations), never by hand.
+# tables are in backend/schema.py and only get created/changed by Alembic migrations (backend/migrations),
+# never by hand.
 #
-# The rest of the app writes plain SQL with "?" placeholders: get_conn(), rows() and one() turn those into
-# SQLAlchemy bound parameters, so values are always sent separately from the SQL (no SQL injection).
+# the rest of the app writes plain SQL with "?" placeholders. get_conn(), rows() and one() turn those into
+# SQLAlchemy bound params, so values always go separately from the SQL (no SQL injection).
 import os
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
@@ -18,9 +18,10 @@ DATA_DIR = Path(__file__).parent / "data"
 DB_PATH = DATA_DIR / "chronucare.db"
 ROOT = Path(__file__).resolve().parent.parent
 
+# either a tuple for ? placeholders or a dict for :name ones
 Params = Sequence[Any] | Mapping[str, Any]
 
-_engine: Engine | None = None
+_engine: Engine | None = None  # made on first use, tests/scripts swap it with use_database()
 
 
 def database_url() -> str:
@@ -46,8 +47,10 @@ def get_engine() -> Engine:
 def make_engine(url: str) -> Engine:
     if url.startswith("sqlite"):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
+        # fastapi runs normal routes in a thread pool, sqlite complains about that unless this is off
         engine = create_engine(url, connect_args={"check_same_thread": False})
 
+        # runs on every new sqlite connection
         @event.listens_for(engine, "connect")
         def _sqlite_pragmas(dbapi_conn, _record):
             cur = dbapi_conn.cursor()
@@ -75,8 +78,10 @@ def is_postgres() -> bool:
 # ---------- running SQL ----------
 def _bind(sql: str, args: Params) -> tuple[str, dict[str, Any]]:
     """'... WHERE id = ? AND x = ?', (1, 'a')  ->  '... WHERE id = :p0 AND x = :p1', {'p0': 1, 'p1': 'a'}"""
+    # already named (:pid style), nothing to do
     if isinstance(args, Mapping):
         return sql, dict(args)
+    # careful: a ? inside a quoted string in the sql would get swapped too - just don't write sql like that
     parts = sql.split("?")
     if len(parts) - 1 != len(args):
         raise ValueError(f"SQL has {len(parts) - 1} placeholders but {len(args)} values were given")
@@ -93,6 +98,7 @@ class Result:
         self._res = res
         self.rowcount = res.rowcount
 
+    # INSERT/UPDATE without RETURNING have no rows, and asking for them would throw
     def fetchone(self) -> dict[str, Any] | None:
         if not self._res.returns_rows:
             return None
@@ -116,12 +122,14 @@ class Conn:
         return Result(self._conn.execute(text(stmt), params))
 
     def executemany(self, sql: str, seq: Iterable[Params]) -> None:
+        # same sql every time, so run it once with the whole list of params
         batch = [_bind(sql, a) for a in seq]
         if batch:
             self._conn.execute(text(batch[0][0]), [p for _, p in batch])
 
     def insert(self, sql: str, args: Params = ()) -> int:
         """run an INSERT and return the new row's id (works on SQLite and Postgres)"""
+        # RETURNING works on both (sqlite 3.35+), so no lastrowid differences between them
         row = self.execute(sql.rstrip() + " RETURNING id", args).fetchone()
         assert row is not None
         return int(row["id"])
@@ -143,10 +151,12 @@ class Conn:
         self.close()
 
 
+# remember to commit() - closing without it throws the changes away
 def get_conn() -> Conn:
     return Conn(get_engine().connect())
 
 
+# quick read helpers, open a connection, run, close
 def rows(sql: str, args: Params = ()) -> list[dict[str, Any]]:
     with get_conn() as conn:
         return conn.execute(sql, args).fetchall()
@@ -172,6 +182,7 @@ BASELINE = "0001"  # the migration that matches the tables as they were before A
 
 
 def _alembic_config():
+    # imported in here so just importing db.py doesn't load alembic
     from alembic.config import Config
 
     cfg = Config(str(ROOT / "alembic.ini"))
@@ -192,6 +203,7 @@ def init_db() -> None:
             for table, col, decl in _LEGACY_COLUMNS:
                 if table in tables and col not in {c["name"] for c in inspect(conn).get_columns(table)}:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {decl}"))
+        # tells alembic 0001 is already done so it doesn't try to create the tables again
         command.stamp(_alembic_config(), BASELINE)
     command.upgrade(_alembic_config(), "head")
 
@@ -203,5 +215,7 @@ def reset_db() -> None:
     engine = get_engine()
     with engine.begin() as conn:
         metadata.drop_all(conn)
+        # alembic_version isn't in metadata so drop_all leaves it - without this init_db would think it's
+        # all up to date and skip making the tables
         conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
     init_db()

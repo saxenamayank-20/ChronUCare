@@ -1,6 +1,7 @@
 # simple if/else safety rules. never names a disease, only says when to contact a doctor
 from typing import Any
 
+# the two messages the patient sees, depending on how bad it is
 URGENT_MSG = "Please contact your doctor today. If it feels severe, go to the nearest hospital."
 SOON_MSG = "Please contact your doctor soon and mention this."
 
@@ -11,6 +12,7 @@ def check(today: dict, recent: list[dict] | None = None) -> dict:
     urgent, soon = [], []
     codes: list[dict[str, Any]] = []  # same reasons as {code, n} so the patient app can show them in any language
 
+    # blank fields count as no / 0 here
     blood = today.get("blood") == 1
     fever = today.get("fever") == 1
     pain = today.get("pain") or 0
@@ -38,6 +40,7 @@ def check(today: dict, recent: list[dict] | None = None) -> dict:
         soon.append(f"More frequent toilet visits than usual ({stool} today)")
         codes.append({"code": "frequent", "n": stool})
 
+    # blood on 3 or more of the last 7 logged entries (today included)
     last7 = (recent + [today])[-7:]
     blood_days = sum(1 for e in last7 if e.get("blood") == 1)
     if blood_days >= 3:
@@ -49,10 +52,12 @@ def check(today: dict, recent: list[dict] | None = None) -> dict:
     if len(last3) == 3:
         s = [e.get("stool_count") or 0 for e in last3]
         p = [e.get("pain") or 0 for e in last3]
+        # has to go up every day, flat days break the streak
         if s[0] < s[1] < s[2] or p[0] < p[1] < p[2]:
             soon.append("Symptoms getting worse 3 days in a row")
             codes.append({"code": "worse_3"})
 
+    # worst level wins
     if urgent:
         level, msg = "urgent", URGENT_MSG
     elif soon:

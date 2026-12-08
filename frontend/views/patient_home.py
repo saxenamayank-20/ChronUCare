@@ -8,6 +8,7 @@ from frontend.i18n import t
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
+# backend trend status -> text key
 STATUS = {
     "worse": "status_worse",
     "improving": "status_improving",
@@ -17,9 +18,11 @@ STATUS = {
 
 
 def render(user):
+    # just the first name, dropping anything in brackets after the name
     first = user["name"].split(" (")[0].split()[0]
     hero(t("welcome", name=first), t("explore"))
 
+    # defaults first so the page still draws if one of the calls fails
     trend, upcoming, n_docs, doses = None, [], 0, []
     try:
         trend = api.get("/trends")
@@ -43,10 +46,13 @@ def render(user):
         c1.warning(t("meds_due_banner", list=names))
         if c2.button(t("meds_open"), width="stretch"):
             go("medicines")
+    # badge on the medicines card: how many doses are left today, or all done
     left = sum(not d["taken"] for d in doses)
     meds_badge = (t("badge_meds_due", n=left) if left else t("badge_meds_done")) if doses else None
 
+    # first upcoming one goes on the appointments card badge
     nxt = upcoming[0] if upcoming else None
+    # card keys are page names, clicking one goes to that page
     card_grid(
         [
             {"key": "diary", "icon": "📝", "title": t("c_diary"), "desc": t("c_diary_d")},

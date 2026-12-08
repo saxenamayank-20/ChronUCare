@@ -8,6 +8,7 @@ import streamlit as st
 
 from frontend.i18n import t
 
+# crisis words in english, hinglish and a few hindi spellings - checked before anything else
 CRISIS = re.compile(
     r"suicid\w*|kill\s*(my\s*self|myself)|end\s+(my|this)\s+life|(want|wanna)\s+to\s+die|self[\s-]?harm|"
     r"hurt(ing)?\s+my\s*self|(don'?t|do\s+not)\s+want\s+to\s+live|khud\s*kushi|aatm\s*hatya|atmahatya|"
@@ -69,6 +70,7 @@ PATIENT_RULES = [
         "c_appts",
     ),
 ]
+# doctors and receptionists get shorter lists, same tuple shape
 DOCTOR_RULES = [
     (
         r"\b(report|reports|prescription|prescriptions|document|scan|lab|ocr)\w*|रिपोर्ट|पर्च",
@@ -95,28 +97,33 @@ RECEPTIONIST_RULES = [
         "c_d_appts",
     ),
 ]
+# for every role, tried after the role's own rules. page None = just the text, no button
 COMMON_RULES = [
     (r"\b(log ?out|logout|sign ?out|exit)\b|लॉग आउट|बाहर", "hb_logout", None, None),
     (r"\b(password|login|log in|sign in|account|username)\b|पासवर्ड|लॉग इन|साइन इन", "hb_password", None, None),
     (r"\b(home|back|dashboard|main|menu)\b|होम|वापस", "hb_home", "home", "hb_go_home"),
 ]
+# "should i / is it safe / can i eat" - for patients these go to "see a doctor"
 ADVICE = re.compile(
     r"\b(should\s+i|can\s+i\s+(take|eat|drink|stop|skip)|is\s+it\s+(safe|ok|normal)|"
     r"what\s+(should|can)\s+i\s+eat|how\s+much\s+(should|can)|cure|diagnos\w*|why\s+do\s+i)\b|"
     r"क्या खाऊँ|लेनी चाहिए|खानी चाहिए|इलाज|सुरक्षित है",
     re.I,
 )
+# words that mean they're asking how to use the app, these win over ADVICE
 NAV = re.compile(
     r"\b(where|how\s+do\s+i|how\s+to|upload|book|open|find|add|remind\w*|kahan|kaise)\b|कहाँ|कैसे|अपलोड|"
     r"बुक|खोल|जोड़|रिमाइंडर",
     re.I,
 )
+# last check before giving up: anything medicine-ish no rule caught still gets "see a doctor"
 MEDICAL = re.compile(
     r"\b(should i|can i|is it safe|what (should|can) i eat|dose|medicine|tablet|dawai|cure|"
     r"treatment|diagnos|why do i|is it normal)\b|दवा|इलाज|क्या खाऊँ|खुराक",
     re.I,
 )
 
+# pins the help button to the bottom right. css hack - streamlit has no floating button
 CSS = """
 <style>
 .st-key-helpbot { position: fixed !important; right: 22px; bottom: 22px; z-index: 1000; width: auto !important; }
@@ -137,10 +144,12 @@ def _md(text: str) -> str:
     return re.sub(r"\*(.+?)\*", r"<i>\1</i>", t)
 
 
+# reply for one message: {text, page, label}. page + label turn into a "go there" button
 def answer(text: str, role: str) -> dict:
     q = text.strip()
     if CRISIS.search(q):
         return {"text": t("hb_crisis"), "crisis": True}
+    # greetings and thanks only count when that's the whole message
     if re.fullmatch(r"(hi+|hello+|hey+|namaste|hii+|नमस्ते|नमस्कार|हेलो)[\s!.।]*", q, re.I):
         return {"text": t("hb_hi")}
     if re.fullmatch(r"(thanks?|thank you|ok(ay)?|great|shukriya|dhanyavad|धन्यवाद|शुक्रिया|ठीक है)[\s!.।]*", q, re.I):
@@ -150,6 +159,7 @@ def answer(text: str, role: str) -> dict:
     if role == "patient" and ADVICE.search(q) and not NAV.search(q):
         return {"text": t("hb_medical"), "page": "find_doctor", "label": t("c_doctor")}
     role_rules = {"patient": PATIENT_RULES, "doctor": DOCTOR_RULES, "receptionist": RECEPTIONIST_RULES}
+    # unknown role falls back to the doctor rules
     rules = role_rules.get(role, DOCTOR_RULES) + COMMON_RULES
     for pattern, reply, page, label in rules:
         if re.search(pattern, q, re.I):
@@ -159,25 +169,29 @@ def answer(text: str, role: str) -> dict:
     return {"text": t("hb_unknown_p" if role == "patient" else "hb_unknown_d")}
 
 
+# starter questions when the chat is empty. receptionists don't get any
 SUGGEST = {"patient": ["hb_s1", "hb_s2", "hb_s3", "hb_s4"], "doctor": ["hb_sd1", "hb_sd2", "hb_sd3"]}
 
 
+# used as an on_click callback, so it runs before the redraw and the new messages show straight away
 def _ask(text: str, role: str):
     st.session_state.help_chat.append({"role": "user", "text": text})
     st.session_state.help_chat.append({"role": "bot", **answer(text, role)})
 
 
+# same trick: set the page in the callback, no st.rerun needed
 def _go(page):
     st.session_state.page = page
 
 
 def render(role: str):
     st.markdown(CSS, unsafe_allow_html=True)
-    st.session_state.setdefault("help_chat", [])
+    st.session_state.setdefault("help_chat", [])  # lives in session_state so it survives page changes
     with st.container(key="helpbot"):
         with st.popover(t("hb_button"), width="content"):
             st.markdown(f"**{t('hb_title')}**")
             st.caption(t("hb_sub"))
+            # only the last 8 messages, the popover gets too long otherwise
             chat = st.session_state.help_chat[-8:]
             for n, m in enumerate(chat):
                 cls = "user" if m["role"] == "user" else ("bot crisis" if m.get("crisis") else "bot")
@@ -186,6 +200,7 @@ def render(role: str):
                     c1, c2 = st.columns(2)
                     c1.link_button("📞 Tele MANAS 14416", "tel:14416", type="primary", width="stretch")
                     c2.link_button("📞 Emergency 112", "tel:112", width="stretch")
+                # jump button only under the newest answer. key uses the chat length so each answer gets a fresh one
                 if m["role"] == "bot" and m.get("page") and n == len(chat) - 1:
                     st.button(
                         f"→ {m['label']}",
@@ -197,6 +212,7 @@ def render(role: str):
             if not chat:
                 for k, s in enumerate(SUGGEST.get(role, [])):
                     st.button(t(s), key=f"hb_s_{k}", on_click=_ask, args=(t(s), role), width="stretch")
+            # form so the box empties after sending, then rerun so the reply shows right away
             with st.form("helpbot_form", clear_on_submit=True, border=False):
                 c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
                 text = c1.text_input("Ask", placeholder=t("hb_ph"), label_visibility="collapsed")

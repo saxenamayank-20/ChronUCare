@@ -6,6 +6,7 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+# so `from backend...` works when running this file directly from the repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from backend.db import get_conn, reset_db  # noqa: E402
 from backend.services import storage  # noqa: E402
@@ -17,6 +18,7 @@ PATIENTS = [
     ("Aarav (demo patient)", "9000000000", "demo@example.com", "Napier Town", 23.1680, 79.9330, "aarav", True),
     ("Priya (demo patient)", "9000000001", "priya@example.com", "Vijay Nagar", 23.1940, 79.9070, "priya", False),
 ]
+# same easy password for every demo account - which is why the server only seeds when SEED_DEMO says so
 PATIENT_PASSWORD = "patient123"
 
 # all fake. name, specialty, clinic, area, lat, lon, fee
@@ -49,16 +51,18 @@ def doctor_username(name):
     return "dr." + name.replace("(Demo)", "").split()[-1].lower()
 
 
+# a month of made-up diary days for one patient
 def fake_entries(today, flare=True, seed=7):
     # 23 calm days, then (if flare) a flare slowly building over the last 7
     # stops at yesterday so today's entry is the one you type live
-    random.seed(seed)
+    random.seed(seed)  # fixed seed so the demo looks the same every time
     out = []
     for back in range(30, 0, -1):
         d = today - timedelta(days=back)
         if back >= 8 or not flare:
             stool, pain, blood, fever = random.randint(1, 3), random.randint(0, 3), 0, 0
         else:
+            # stool count and pain creep up day by day, with blood on a few of the last days
             step = 8 - back  # 1..7
             stool = 3 + step // 2 + random.randint(0, 1)
             pain = min(2 + step // 2 + random.randint(0, 1), 7)
@@ -75,12 +79,14 @@ def fake_entries(today, flare=True, seed=7):
                 "sleep_quality": 7 if back >= 8 else 4,
                 "mood": 7 if back >= 8 else 4,
                 "raw_text": "(demo data)",
+                # rough copy of what red_flags would say, good enough for demo data
                 "flags": "ok" if (back >= 8 and not blood) else ("soon" if blood or stool >= 6 else "ok"),
             }
         )
     return out
 
 
+# old completed visits, each with its own already-booked slot
 def add_past_visits(conn, today):
     for pid, ago, doc, time, reason in PAST_VISITS:
         d = (today - timedelta(days=ago)).isoformat()
@@ -103,8 +109,10 @@ def main():
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (name, phone, email, area, lat, lon, username, hash_password(PATIENT_PASSWORD)),
         )
+        # ids start at 1 because reset_db made fresh tables
         assert pid == i, "demo patients must be ids 1..N (PAST_VISITS refers to them)"
         for e in fake_entries(today, flare, seed=7 + i):
+            # named params here since the entry is already a dict
             conn.execute(
                 "INSERT INTO entries (patient_id, date, raw_text, stool_count, blood, pain, urgency, fever, "
                 "sleep_quality, mood, notes, flags, source, confirmed) "
@@ -121,7 +129,7 @@ def main():
         )
         # future slots are created on demand for the next month (backend/services/doctors.py)
     add_past_visits(conn, today)
-    conn.commit()
+    conn.commit()  # all in one go - if anything fails above nothing gets saved
     conn.close()
     print(
         f"Demo data ready: {len(PATIENTS)} patients, 30 days of entries each, "

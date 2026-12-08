@@ -14,6 +14,8 @@ ACCENTS = {  # distinct accents make each role easy to recognize
     "receptionist": ("#9A3412", "#FFF1E8"),
 }
 
+# all the app's css in one string. it goes through % formatting for the role colors,
+# so any literal % in here has to be written %%
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;600&family=Noto+Sans+Bengali:wght@400;600&family=Noto+Sans+Tamil:wght@400;600&family=Noto+Sans+Telugu:wght@400;600&display=swap');
@@ -125,15 +127,18 @@ h1, h2, h3 { color: var(--ink); letter-spacing: -0.01em; }
 """
 
 
+# once per run, the role picks the accent colors
 def inject_css(role: str = "patient"):
     accent, soft = ACCENTS.get(role, ACCENTS["patient"])
     st.markdown(CSS % {"accent": accent, "soft": soft}, unsafe_allow_html=True)
 
 
+# on_click version for cards - streamlit reruns after a callback anyway, no st.rerun needed
 def _open(page: str):
     st.session_state.page = page
 
 
+# for normal code (not callbacks): switch page and rerun right now
 def go(page: str):
     st.session_state.page = page
     st.rerun()
@@ -146,6 +151,7 @@ def logo_html(subtitle="IBD care: diary, doctors & research"):
     )
 
 
+# change password pops up as a modal. quick checks here before bothering the api
 @st.dialog("🔑 " + "Change password")
 def _change_password_dialog():
     with st.form("cp_form", border=False):
@@ -166,9 +172,11 @@ def _change_password_dialog():
                 st.error(str(e))
 
 
+# logo | role + username | language | change password | log out
 def top_bar(user: dict, on_logout):
     c1, c2, c3, c4, c5 = st.columns([3, 2.2, 1.3, 0.9, 1], vertical_alignment="center")
     c1.markdown(logo_html(), unsafe_allow_html=True)
+    # anything that isn't doctor/receptionist shows as patient
     role_label = t({"doctor": "role_doctor", "receptionist": "role_receptionist"}.get(user["role"], "role_patient"))
     c2.markdown(
         f'<div class="cu-user"><span class="cu-role">{escape(role_label)}</span>'
@@ -187,10 +195,12 @@ def hero(title: str, subtitle: str):
     st.markdown(f'<div class="cu-hero"><h1>{escape(title)}</h1><p>{escape(subtitle)}</p></div>', unsafe_allow_html=True)
 
 
+# takes html as is (not escaped), so only pass our own text in here
 def strip(html: str):
     st.markdown(f'<div class="cu-strip">{html}</div>', unsafe_allow_html=True)
 
 
+# a card = a keyed container (css finds it by st-key-card_...) with an invisible button stretched over it
 def _card(c: dict):
     with st.container(key=f"card_{c['key']}"):
         badge = ""
@@ -226,6 +236,7 @@ def card_grid(cards: list[dict]):
                 _card(pair[0])
 
 
+# row of number tiles, one column each
 def stat_tiles(items: list[tuple[str, str | int]]):
     for col, (k, v) in zip(st.columns(len(items), gap="small"), items, strict=False):
         col.markdown(
@@ -234,6 +245,7 @@ def stat_tiles(items: list[tuple[str, str | int]]):
         )
 
 
+# app.py puts this above every page except home
 def back_home():
     if st.button(t("back_home"), key="back_home"):
         go("home")

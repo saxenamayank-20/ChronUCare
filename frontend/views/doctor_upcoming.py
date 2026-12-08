@@ -1,4 +1,4 @@
-# Doctor's upcoming appointment list.
+# doctor's upcoming appointments as a table, click a row to open the patient file
 from datetime import date
 
 import pandas as pd
@@ -11,12 +11,14 @@ from frontend.views.doctor_common import _load, _open, _shared
 def render_upcoming():
     c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
     c1.header("Upcoming appointments")
+    # a rerun refetches from the api, handy if someone booked while the page was open
     if c2.button("Refresh", width="stretch"):
         st.rerun()
     appts = _load()
     if appts is None:
         return
     today = date.today().isoformat()
+    # anything today or later that isn't done yet
     up = sorted(
         [a for a in appts if a["date"] >= today and a["status"] != "completed"], key=lambda a: (a["date"], a["time"])
     )  # soonest appointment at top
@@ -31,6 +33,7 @@ def render_upcoming():
                 "Time": a["time"],
                 "Patient": a["patient_name"].replace(" (demo patient)", ""),
                 "Reason": a["reason"] or "—",
+                # last_visit is worked out by the backend: their previous visit with this same doctor
                 "Last visit with you": (
                     f"{a['last_visit']['date']}: {a['last_visit']['reason'] or '—'}"
                     if a["last_visit"]
@@ -43,6 +46,7 @@ def render_upcoming():
             for a in up
         ]
     )
+    # the key matters: _open pops "up_table" so the row isn't still selected when coming back
     ev = st.dataframe(
         df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row", key="up_table"
     )

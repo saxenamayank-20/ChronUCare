@@ -3,6 +3,7 @@
 # the patient-facing wording (in 6 languages) lives in frontend/i18n.py - here are just keys and allowed answers.
 import json
 
+# question key -> the answers we accept for it
 QUESTIONS = {
     "night": ["yes", "no"],  # woke up at night to pass stool
     "mucus": ["yes", "no"],  # mucus / slimy discharge in stool
@@ -41,14 +42,16 @@ def clean(extra: dict | None) -> dict:
         allowed = QUESTIONS.get(k)
         if not allowed:
             continue
+        # other_symptoms is a tick-several list, the rest are single answers
         if k == "other_symptoms":
             vals = [x for x in (v or []) if x in allowed]
-            out[k] = sorted(set(vals))
+            out[k] = sorted(set(vals))  # no duplicates, same order every time
         elif v in allowed:
             out[k] = v
     return out
 
 
+# extra is saved as a json string - empty or broken json just means no answers
 def load(raw) -> dict:
     try:
         return json.loads(raw) if raw else {}
@@ -66,12 +69,14 @@ def counts(entries: list[dict]) -> dict:
             continue
         answered += 1
         for k in ("night", "mucus", "nausea", "tired", "missed_dose", "painkiller", "outside_food"):
-            c[k] += x.get(k) == "yes"
+            c[k] += x.get(k) == "yes"  # True adds as 1
+        # these two aren't yes/no so they get their own check
         c["watery"] += x.get("stool_form") == "watery"
         c["appetite_low"] += x.get("appetite") in ("less", "very_poor")
         for s in x.get("other_symptoms", []):
             c[s] += 1
     return {
         "answered_days": answered,
+        # only things that actually came up go to the doctor
         "items": [{"key": k, "label": DOCTOR_LABELS[k], "days": n} for k, n in c.items() if n],
     }

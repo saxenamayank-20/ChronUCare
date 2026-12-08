@@ -9,10 +9,12 @@ from sqlalchemy.exc import IntegrityError
 
 from backend.db import get_conn, one
 
-SESSION_HOURS = 12
+SESSION_HOURS = 12  # after this you just have to log in again
+# which table to look the user up in, per role
 ROLE_TABLE = {"patient": "patients", "doctor": "doctors", "receptionist": "receptionists"}
 
 
+# pbkdf2 with a random salt, so two same passwords still look different. stored as "salt$hash"
 def hash_password(password: str) -> str:
     salt = secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 200_000).hex()
@@ -20,18 +22,22 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, stored: str | None) -> bool:
+    # no hash or a weird one (e.g. an account with no password set) -> just say no
     if not stored or "$" not in stored:
         return False
     salt, digest = stored.split("$", 1)
     check = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 200_000).hex()
+    # compare_digest instead of == so the time taken doesn't leak how much of it matched
     return hmac.compare_digest(check, digest)
 
 
 def login(role: str, username: str, password: str) -> dict | None:
     table = ROLE_TABLE[role]
+    # usernames are saved lowercased, so "Ravi" and "ravi" are the same login
     user = one(f"SELECT id, name, username, password_hash FROM {table} WHERE username = ?", (username.strip().lower(),))
     if not user or not verify_password(password, user["password_hash"]):
-        return None
+        return None  # same answer for wrong username and wrong password, so nobody can fish for usernames
+    # random token, saved with the role it's for and when it runs out
     token = secrets.token_urlsafe(32)
     conn = get_conn()
     conn.execute(
@@ -62,6 +68,7 @@ def register_patient(
         conn.close()
         return None
     conn.close()
+    # sign them straight in after signing up, no second login step
     token = secrets.token_urlsafe(32)
     conn = get_conn()
     conn.execute(
@@ -73,6 +80,7 @@ def register_patient(
     return {"token": token, "user": {"id": patient_id, "name": name.strip(), "username": username, "role": "patient"}}
 
 
+# old tokens stay in the table, they just stop working once expires_at has passed
 def get_session(token: str) -> dict | None:
     s = one("SELECT token, role, user_id, expires_at FROM sessions WHERE token = ?", (token,))
     if not s or s["expires_at"] < time.time():
@@ -80,6 +88,7 @@ def get_session(token: str) -> dict | None:
     return s
 
 
+# delete the token so it's dead right away, not only when it expires
 def logout(token: str):
     conn = get_conn()
     conn.execute("DELETE FROM sessions WHERE token = ?", (token,))

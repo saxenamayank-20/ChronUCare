@@ -7,6 +7,7 @@ from backend.db import get_conn, rows
 
 WEEK_GOAL = {"flare": 30, "mild": 75, "calm": 150}  # minutes per week (150 = WHO general adult guidance)
 
+# the heading and blurb shown on top of the plan for each level
 LEVELS = {
     "flare": {
         "title": "Take it easy this week",
@@ -30,6 +31,7 @@ LEVELS = {
     },
 }
 
+# "levels" says which plans an exercise shows up in - nothing hard during a flare
 EXERCISES: list[dict[str, Any]] = [
     {
         "key": "breathing",
@@ -124,6 +126,7 @@ EXERCISES: list[dict[str, Any]] = [
     },
 ]
 
+# shown under every plan, whatever the level
 SAFETY = [
     "Stop and rest if you get tummy pain, dizziness or feel very tired.",
     "Drink water before and after exercise, especially if you've had loose motions.",
@@ -156,12 +159,14 @@ RESEARCH = [
 ]
 
 
+# how the last few days went, from the diary. worst day wins: one bad day is enough to call it a flare
 def level(patient_id: int, today: date | None = None) -> str:
     today = today or date.today()
     since = (today - timedelta(days=3)).isoformat()
     es = rows("SELECT * FROM entries WHERE patient_id = ? AND date >= ? ORDER BY date", (patient_id, since))
-    if not es:
+    if not es:  # no recent entries, so no idea
         return "unknown"
+    # `or 0` because a field left blank in the diary comes back as None
     if any(e["blood"] or e["fever"] or (e["stool_count"] or 0) >= 6 or (e["pain"] or 0) >= 7 for e in es):
         return "flare"
     if any((e["stool_count"] or 0) >= 4 or (e["pain"] or 0) >= 4 for e in es):
@@ -176,7 +181,8 @@ def week_start(today: date) -> date:
 def plan(patient_id: int, today: date | None = None) -> dict:
     today = today or date.today()
     lv = level(patient_id, today)
-    goal_key = "mild" if lv == "unknown" else lv
+    goal_key = "mild" if lv == "unknown" else lv  # no diary yet -> show the light plan
+    # this week's log only, so the minutes start from 0 every monday
     start = week_start(today).isoformat()
     log = rows(
         "SELECT id, date, activity, minutes FROM activities WHERE patient_id = ? AND date >= ? "
@@ -197,8 +203,9 @@ def plan(patient_id: int, today: date | None = None) -> dict:
 
 def log_activity(patient_id: int, activity: str, minutes: int, day: str) -> dict:
     names = {e["key"]: e["name"] for e in EXERCISES}
+    # one of ours -> its proper name, otherwise whatever the patient typed
     name = names.get(activity, activity.strip()[:60] or "Activity")
-    minutes = max(1, min(int(minutes), 300))
+    minutes = max(1, min(int(minutes), 300))  # keep it between 1 minute and 5 hours
     conn = get_conn()
     conn.execute(
         "INSERT INTO activities (patient_id, date, activity, minutes) VALUES (?, ?, ?, ?)",

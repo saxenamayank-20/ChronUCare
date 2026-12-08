@@ -12,6 +12,7 @@ from frontend.notes import lab_notes, symptom_notes
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
+# backend status -> (text key, which st box colour to use)
 STATUS = {
     "worse": ("status_worse", st.warning),
     "improving": ("status_improving", st.success),
@@ -19,6 +20,7 @@ STATUS = {
     "no data": ("status_nodata", st.info),
 }
 ICON = {"warn": "⚠️", "good": "✅", "info": "ℹ️"}
+# the notes box under the charts
 CSS = """
 <style>
 .cu-notes { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
@@ -30,6 +32,7 @@ CSS = """
 """
 
 
+# lines = (level, text) pairs, the level picks the icon and colour
 def _notes_box(lines: list[tuple[str, str]]):
     if not lines:
         return
@@ -38,6 +41,7 @@ def _notes_box(lines: list[tuple[str, str]]):
 
 
 def _symptoms():
+    # segmented_control gives None if you click the selected one again, hence the 'or 30'
     days = (
         st.segmented_control(t("t_period"), [7, 30, 90, 180, 365], default=30, format_func=window, key="trend_days")
         or 30
@@ -49,6 +53,7 @@ def _symptoms():
         st.error(str(e))
         return
 
+    # this week vs last week. delta_color inverse since going up is bad for all three
     key, box = STATUS[tr["status"]]
     box(f"{t('week_label')} {t(key)}")
     a, b = tr["this_week"], tr["last_week"]
@@ -59,8 +64,10 @@ def _symptoms():
     st.caption(t("m_caption"))
 
     trend_charts(entries, "patient")
+    # notes come from frontend/notes.py as (level, text key, values), worked out from the same entries
     _notes_box([(lvl, t(k, **v)) for lvl, k, v in symptom_notes(entries, days)])
 
+    # getting worse -> offer to find a gastro
     if tr["status"] == "worse" and st.button(t("d_find_doctor")):
         st.session_state.specialty_pref = "Gastroenterologist"
         go("find_doctor")
@@ -77,12 +84,14 @@ def _reports():
     if not values:
         st.info(t("t_no_labs"))
     else:
+        # one chart per test that actually has values, two per row
         present = [k for k in tests if any(v["test"] == k for v in values)]
         cols = st.columns(2, gap="medium")
         for n, k in enumerate(present):
             with cols[n % 2]:
                 lab_chart([v for v in values if v["test"] == k], tests[k], t(f"lab_{k}"), k)
         lines = []
+        # each note is a text key + values, plus sometimes an extra bit about how it changed
         for lvl, k, v, change in lab_notes(values, tests):
             text = t(k, test=t(f"lab_{v['test_key']}"), **{x: y for x, y in v.items() if x != "test_key"})
             if change:
@@ -94,6 +103,7 @@ def _reports():
         with st.expander(t("t_all_values")):
             for v in sorted(values, key=lambda v: v["date"], reverse=True):
                 c1, c2 = st.columns([5, 1], vertical_alignment="center")
+                # ocr = read off an uploaded report, otherwise the patient typed it in
                 src = t("t_from_report") if v["source"] == "ocr" else t("t_typed")
                 c1.write(
                     f"{v['date']} · {t('lab_' + v['test'])}: **{v['value']:g} {tests[v['test']]['unit']}** · {src}"
@@ -102,6 +112,7 @@ def _reports():
                     api.delete(f"/me/labs/{v['id']}")
                     st.rerun()
 
+    # adding a value by hand, e.g. from a report that never got uploaded
     with st.expander(t("t_add_value")):
         with st.form("add_lab", clear_on_submit=True):
             c1, c2, c3 = st.columns([2, 1, 1])

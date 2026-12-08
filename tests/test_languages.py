@@ -1,3 +1,4 @@
+# other indian languages in the diary parser, plus checks that every ui text and flag has translations
 # run: python -m pytest -q
 import json
 import re
@@ -12,6 +13,7 @@ from frontend import i18n
 TODAY = date(2026, 11, 22)
 
 
+# hindi, marathi, bengali, tamil and telugu - same kind of messages as the hinglish ones
 @pytest.mark.parametrize(
     "text,expect",
     [
@@ -46,15 +48,18 @@ TODAY = date(2026, 11, 22)
 )
 def test_indian_languages(text, expect):
     f = extract(text, TODAY)["fields"]
+    # only compare the fields we gave for each case
     assert {k: f[k] for k in expect} == expect
 
 
+# the example sentences we show users in each language had better parse fully
 def test_all_examples_parse():
     for lang, exs in i18n.EXAMPLES.items():
         for ex in exs:
             assert extract(ex, TODAY)["unclear"] == [], (lang, ex)
 
 
+# unclear holds short codes, and "nothing" is the one for when we found nothing at all
 def test_not_understood_gives_code():
     assert extract("xyz abc", TODAY)["unclear"] == ["nothing"]
 
@@ -63,10 +68,12 @@ def test_every_text_has_all_languages():
     for key, row in i18n.S.items():
         # every text needs at least English + Hindi; a full row has all 6 languages
         assert len(row) in (2, len(i18n._ORDER)) and all(row), key
+        # all languages of a text must use the same {placeholders}, otherwise .format breaks in one of them
         ph = {tuple(sorted(re.findall(r"\{(\w+)\}", x))) for x in row}
         assert len(ph) == 1, f"placeholders differ in {key}"
 
 
+# make the red flag check spit out as many codes as it can, then make sure each one has a text
 def test_every_flag_code_is_translated():
     today = {"blood": 1, "fever": 1, "pain": 9, "stool_count": 9}
     recent = [{"blood": 1, "stool_count": 1, "pain": 1}, {"blood": 1, "stool_count": 2, "pain": 2}]
@@ -78,6 +85,7 @@ def test_every_flag_code_is_translated():
         assert "flag_" + level in i18n.S
 
 
+# made up keys and options that aren't allowed get dropped, the rest is kept (symptoms come back sorted)
 def test_doctor_answers_are_cleaned():
     x = diary_questions.clean(
         {
@@ -91,6 +99,7 @@ def test_doctor_answers_are_cleaned():
     assert x == {"night": "yes", "other_symptoms": ["eyes", "joints"], "stool_form": "watery"}
 
 
+# counts how many days each answer came up - entries with no extra don't count as answered
 def test_doctor_answers_are_counted():
     es = [
         {"extra": json.dumps({"night": "yes", "other_symptoms": ["joints"]})},

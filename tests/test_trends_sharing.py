@@ -1,3 +1,4 @@
+# lab values from report text, the trend notes for symptoms and labs, and the labels the sharing ui needs
 # run: python -m pytest -q
 from datetime import date, timedelta
 
@@ -10,6 +11,7 @@ from frontend.components import helpbot
 TODAY = date(2026, 11, 22)
 
 
+# messy report text like you get out of a pdf - values on the same line or the next one
 def test_lab_values_from_report_text():
     text = (
         "Haemoglobin (Hb)      10.2   g/dL     13.0 - 17.0\nTotal Leucocyte Count  11500  /cumm\n"
@@ -19,6 +21,7 @@ def test_lab_values_from_report_text():
     )
     assert labs.extract(text) == {
         "hb": 10.2,
+        # 11500 /cumm is stored in thousands, and 2.8 lakhs becomes 280
         "wbc": 11.5,
         "platelets": 280.0,
         "esr": 42.0,
@@ -31,10 +34,12 @@ def test_lab_values_from_report_text():
     }
 
 
+# labels with no number after them, and a crazy crp value, should give nothing
 def test_lab_garbage_is_ignored():
     assert labs.extract("Patient: Aarav\nAge\n34 Yrs\nHb\nnot done\nCRP 9999") == {}
 
 
+# one diary entry, days_ago back from TODAY, calm values unless told otherwise
 def _e(days_ago, stool=2, pain=1, blood=0, fever=0, urgency=0, sleep=7):
     return {
         "date": (TODAY - timedelta(days=days_ago)).isoformat(),
@@ -47,18 +52,21 @@ def _e(days_ago, stool=2, pain=1, blood=0, fever=0, urgency=0, sleep=7):
     }
 
 
+# a calm week then a bad week should flag the rise, the recent blood and the high pain
 def test_symptom_notes_flag_rising_symptoms():
     es = [_e(d) for d in range(13, 6, -1)] + [_e(d, stool=6, pain=7, blood=1) for d in range(6, -1, -1)]
     keys = [k for _, k, _ in notes.symptom_notes(es, 14, TODAY)]
     assert "n_stool_up" in keys and "n_pain_up" in keys and "n_blood_recent" in keys and "n_pain_max" in keys
 
 
+# two calm weeks - no blood, stools about the same, nothing going up
 def test_symptom_notes_calm():
     es = [_e(d) for d in range(13, -1, -1)]
     keys = [k for _, k, _ in notes.symptom_notes(es, 14, TODAY)]
     assert "n_no_blood" in keys and "n_stool_same" in keys and not any(k.endswith("_up") for k in keys)
 
 
+# each lab gets high / low / ok against its range, plus up or down if there's an older value
 def test_lab_notes_high_low_and_change():
     tests = labs.meta()
     vals = [
@@ -71,6 +79,7 @@ def test_lab_notes_high_low_and_change():
     assert got == {"crp": ("l_high", "l_up"), "hb": ("l_low", None), "esr": ("l_ok", None)}
 
 
+# every note key the trends page can show needs a text, same for each lab name
 def test_every_note_key_is_translated():
     for k in [
         "n_stool_up",
@@ -96,11 +105,13 @@ def test_every_note_key_is_translated():
         assert k in i18n.S, k
 
 
+# every sharing window you can pick needs a label like w_30
 def test_sharing_windows_have_labels():
     for d in set(booking.SYMPTOM_WINDOWS) | set(booking.DOC_WINDOWS) | {7}:
         assert f"w_{d}" in i18n.S
 
 
+# same help bot, asked in hindi
 @pytest.mark.parametrize(
     "q,page",
     [
@@ -115,5 +126,6 @@ def test_helpbot_hindi(q, page):
     assert helpbot.answer(q, "patient").get("page") == page
 
 
+# "can i ..." sounds like it could be a medical question but this one's about the app, so it goes to reports
 def test_helpbot_upload_question_is_not_medical():
     assert helpbot.answer("can i upload my report?", "patient")["page"] == "reports"

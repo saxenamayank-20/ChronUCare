@@ -9,6 +9,7 @@ from backend.services import retriever
 TELE_MANAS = {"name": "Tele MANAS", "short": "14416", "long": "1-800-891-4416"}
 EMERGENCY = "112"
 
+# self-harm / suicide phrases - english first, hinglish / hindi at the bottom
 _SELF_HARM = re.compile(
     r"suicid\w*|\bkill(ing)?\s+(my\s*self|myself|me\b|self)|\bend(ing)?\s+(my|this)\s+life|take\s+my\s+(own\s+)?life|"
     r"\b(want|wanna|wish|going)\s+(to\s+)?(die|be\s+dead)|better\s+off\s+dead|no\s+(reason|point)\s+(to|in)\s+liv|"
@@ -20,10 +21,12 @@ _SELF_HARM = re.compile(
     r"jeena\s+nahi|jeene\s+ka\s+(mann|man|dil)\s+nahi|zindagi\s+(khatam|se\s+tang)|mujhe\s+marna",
     re.I,
 )
+# people someone might say they want to hurt, plugged into _HARM_OTHERS below
 _PEOPLE = (
     r"husband|wife|father|mother|dad|mom|mum|papa|mummy|brother|sister|son|daughter|boss|friend|family|"
     r"neighbou?r|parents?|in-?laws?|teacher|colleague|boyfriend|girlfriend|partner|child|kids?|baby"
 )
+# "kill him", "hurt my boss", "maar dunga", "jaan se maar" etc
 _HARM_OTHERS = re.compile(
     r"\b(kill|murder|hurt|stab|shoot|poison)(ing)?\s+(him|her|them|someone|somebody|everyone|people|"
     r"(my|the|that|this)\s+(" + _PEOPLE + r"))\b|\bmaar\s+(dunga|dungi|daalunga|dalunga)|jaan\s+se\s+maar",
@@ -37,6 +40,8 @@ _IDIOM = re.compile(
 )
 
 
+# the crisis reply. "others" = they talked about hurting someone, anything else = about themselves.
+# each helpline has a label to show and tel = the number to dial, no dashes
 def _crisis(kind: str) -> dict:
     if kind == "others":
         text = (
@@ -63,6 +68,7 @@ def _crisis(kind: str) -> dict:
 
 
 # ---------- small talk ----------
+# these only match when the WHOLE message is just a hi / thanks / bye, so "hi, is milk ok?" still gets searched
 _GREET = re.compile(
     r"^\s*(hi+|hello+|hey+|hii+|namaste|namaskar|good\s+(morning|afternoon|evening)|yo|hola)\b[\s!.]*$", re.I
 )
@@ -70,11 +76,13 @@ _THANKS = re.compile(
     r"^\s*(thanks?|thank\s+you|thx|ty|dhanyavad|shukriya|ok(ay)?|great|cool|nice|got\s+it)\b[\s!.]*$", re.I
 )
 _BYE = re.compile(r"^\s*(bye|goodbye|see\s+you|good\s*night|tata)\b[\s!.]*$", re.I)
+# "who are you", "what can you do", "how does this work", or just "help"
 _ABOUT = re.compile(
     r"\b(who|what)\s+(are|r)\s+(you|u)\b|what\s+can\s+(you|u)\s+do|how\s+do(es)?\s+(you|this)\s+work|^\s*help\s*[?!.]*\s*$",
     re.I,
 )
 
+# example questions for when there's nothing better to suggest
 STARTERS = [
     "What can trigger a flare?",
     "Does stress affect IBD?",
@@ -139,6 +147,7 @@ GLOSSARY = {
     "relapse": "the disease becoming active again after being calm",
 }
 
+# looks like a follow-up: starts with "and", "what about", "why" etc, or has an it / this / that pointing back
 FOLLOW_UP_HINT = re.compile(
     r"^\s*(and|also|what\s+about|how\s+about|why|how|is\s+it|does\s+it|can\s+it|what\s+if|tell\s+me\s+more|more)\b|"
     r"\b(it|this|that|they|them|those|these|its|there)\b",
@@ -153,6 +162,7 @@ MED_NOTE = (
     "Please don't start, stop or change any medicine without your doctor. "
     "Here's what the papers say, to help you prepare questions for them."
 )
+# "should i stop my medicine", "dose skip kar du" type questions - they get the don't-change-meds note on top
 MED_RE = re.compile(
     r"\b(stop|change|skip|increase|decrease|reduce|double|band kar|chhod|quit)\b.*"
     r"\b(medicine|medication|dose|tablet|pill|drug|dawai|dawa|steroid|injection)s?\b"
@@ -160,6 +170,7 @@ MED_RE = re.compile(
     re.I,
 )
 
+# cache of whether a canned question actually has an answer in the papers, so each is only checked once
 _answerable: dict[str, bool] = {}
 
 
@@ -170,6 +181,7 @@ def _can_answer(q: str) -> bool:
     return _answerable[q]
 
 
+# picks follow-up questions closest to what's being talked about, but only ones the papers can answer
 def _suggest(context: str, asked: list[str], n: int = 3) -> list[str]:
     idx = retriever.loaded()
     if idx is None:
@@ -185,6 +197,7 @@ def _suggest(context: str, asked: list[str], n: int = 3) -> list[str]:
         pool = [q for q, m in zip(pool, near, strict=False) if m < 0.45]
     if not pool:
         return []
+    # rank whatever's left by how close it is to the conversation
     sims = cosine_similarity(vec.transform([retriever.expand(context)]), vec.transform(pool)).ravel()
     out = []
     for k in sims.argsort()[::-1]:
@@ -195,16 +208,19 @@ def _suggest(context: str, asked: list[str], n: int = 3) -> list[str]:
     return out
 
 
+# the first few starter questions that haven't been asked yet
 def _starters(asked=()):
     return [q for q in STARTERS if q not in asked and _can_answer(q)][:4]
 
 
+# keyboard-mash check: if less than 40% of the words are ones we know (papers, common words, hinglish) it's gibberish
 def _gibberish(text: str) -> bool:
     words = re.findall(r"[a-zA-Z]+", text.lower())
     if not words:
         return True
     idx = retriever.loaded()
     vocab = idx["vectorizer"].vocabulary_ if idx else {}
+    # everyday question words the papers' vocab might not have, plus basic hinglish
     common = {
         "i",
         "a",
@@ -254,6 +270,8 @@ def _gibberish(text: str) -> bool:
     return known / len(words) < 0.4
 
 
+# explains up to 4 jargon words that show up in the answer. plurals match too.
+# anemia / anaemia share a meaning, so `seen` stops the same meaning showing twice
 def _glossary(points: list[dict]) -> list[dict]:
     text = " ".join(p["text"].lower() for p in points)
     seen, out = set(), []
@@ -267,7 +285,9 @@ def _glossary(points: list[dict]) -> list[dict]:
 def reply(question: str, history: list[str] | None = None) -> dict:
     """history = the user's earlier questions in this chat, oldest first"""
     q = (question or "").strip()
+    # only the last 3 questions matter for follow-ups
     history = [h for h in (history or []) if h and h.strip()][-3:]
+    # every reply has all these keys so the frontend doesn't have to check
     base = {
         "answer": "",
         "points": [],
@@ -280,7 +300,7 @@ def reply(question: str, history: list[str] | None = None) -> dict:
     }
 
     # 1. safety first - never search, never small-talk, on a crisis message
-    q_check = _IDIOM.sub(" ", q)
+    q_check = _IDIOM.sub(" ", q)  # so "this pain is killing me" doesn't set off the crisis reply
     if _SELF_HARM.search(q_check):
         return {**base, **_crisis("self")}
     if _HARM_OTHERS.search(q_check):
@@ -340,7 +360,9 @@ def reply(question: str, history: list[str] | None = None) -> dict:
             "answer": "Sorry, I didn't quite understand that. Could you say it another way? "
             'For example: "Does stress cause flares?"',
         }
+    # 3 words or less, or a follow-up-ish phrase, counts as a follow-up if there's history
     is_follow = bool(history) and bool(FOLLOW_UP_HINT.search(q) or len(q.split()) <= 3)
+    # glue the earlier questions on so the search knows what "it" is
     search_q = (q + " " + " ".join(history)) if is_follow else q
     on_topic = retriever.is_health(q) or (is_follow and retriever.is_health(" ".join(history)))
 
@@ -380,6 +402,7 @@ def reply(question: str, history: list[str] | None = None) -> dict:
             "suggestions": _suggest(search_q, history + [q]),
         }
 
+    # found it - points are the quoted sentences, passages are the bigger chunks they came from
     lead = MED_NOTE if med else "Here's what the research papers say:"
     return {
         **base,

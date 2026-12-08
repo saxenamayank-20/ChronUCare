@@ -12,8 +12,10 @@ from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
 KINDS = ["prescription", "report", "scan", "other"]
+# filter radio label key -> kind (None = everything)
 FILTERS = {"rf_all": None, "rf_presc": "prescription", "rf_reports": "report", "rf_scans": "scan", "rf_other": "other"}
 
+# the 'visible to doctors' / 'only me' pill
 CSS = """
 <style>
 .cu-doc-meta { font-size: 13px; color: var(--muted); }
@@ -29,6 +31,7 @@ def _kind(k):
     return t(f"k_{k}")
 
 
+# upload form. clear_on_submit empties it after each upload
 def _upload():
     with st.form("upload_doc", clear_on_submit=True):
         st.markdown(f"**{t('rp_add')}**")
@@ -53,10 +56,12 @@ def _upload():
                 f.type or "application/octet-stream",
                 {"kind": kind, "title": title, "doc_date": doc_date.isoformat(), "shared": str(shared).lower()},
             )
+            # count the lab values the backend pulled out of this file, just for the message
             n_values = sum(v["document_id"] == d["id"] for v in api.get("/me/labs")["values"])
         except ApiError as e:
             st.error(str(e))
             return
+    # readable prescription -> see if any medicines can be picked up from it, then offer to set up reminders
     if d["kind"] == "prescription" and d["ocr_status"] == "ok":
         try:
             n_meds = len(api.get(f"/me/medicines/suggest/{d['id']}")["suggestions"])
@@ -64,6 +69,7 @@ def _upload():
             n_meds = 0
         if n_meds:
             st.session_state.rx_prompt = (d["id"], n_meds)
+    # message goes through session_state since we rerun straight after
     if d["ocr_status"] == "ok":
         st.session_state.rp_flash = (
             "success",
@@ -71,12 +77,13 @@ def _upload():
         )
     else:
         st.session_state.rp_flash = ("warning", t("rp_empty", title=d["title"]))
-    # open the new document in the My documents tab
+    # jump to the My documents tab (index 1) with the new doc already opened
     st.session_state.open_doc = d["id"]
     st.session_state.rp_tab_go = 1
     st.rerun()
 
 
+# sends the patient to Medicines with this prescription already picked
 def _reminders_button(doc_id, key):
     if st.button(t("rp_meds_go"), key=key, type="primary"):
         st.session_state.med_doc = doc_id
@@ -85,12 +92,14 @@ def _reminders_button(doc_id, key):
         go("medicines")
 
 
+# one document as an expander: file on the left, the read text + lab values on the right, edit form below
 def _doc(d: dict, labs: dict, lab_values: list[dict]):
     pill = (
         f'<span class="cu-pill on">{escape(t("rp_visible"))}</span>'
         if d["shared"]
         else f'<span class="cu-pill off">{escape(t("rp_only_me"))}</span>'
     )
+    # only the doc we just uploaded/saved opens by itself. the split keeps just the emoji from the kind label
     with st.expander(
         f"{_kind(d['kind']).split(' ', 1)[0]} {d['title']} · {d['doc_date']}",
         expanded=st.session_state.get("open_doc") == d["id"],
@@ -108,6 +117,7 @@ def _doc(d: dict, labs: dict, lab_values: list[dict]):
             except ApiError as e:
                 st.error(str(e))
                 data = None
+            # only images get a preview, pdfs just get the download button
             if data and d["mime"].startswith("image/"):
                 st.image(data, width="stretch")
             if data:
@@ -130,6 +140,7 @@ def _doc(d: dict, labs: dict, lab_values: list[dict]):
                     )
                 )
 
+        # fix the title/type/text if the OCR got it wrong, or change who can see it
         with st.form(f"edit_{d['id']}"):
             c1, c2 = st.columns([2, 1])
             title = c1.text_input(t("rp_name_l"), d["title"])
@@ -144,10 +155,11 @@ def _doc(d: dict, labs: dict, lab_values: list[dict]):
                 api.patch(
                     f"/me/documents/{d['id']}", {"title": title, "kind": kind_new, "ocr_text": text, "shared": shared}
                 )
-                st.session_state.open_doc = d["id"]
+                st.session_state.open_doc = d["id"]  # keep it open after the rerun
                 st.rerun()
             except ApiError as e:
                 st.error(str(e))
+        # delete asks first. confirm_delete holds which doc is waiting for a yes/no
         if remove:
             st.session_state.confirm_delete = d["id"]
         if st.session_state.get("confirm_delete") == d["id"]:
@@ -176,18 +188,22 @@ def render():
         st.error(str(e))
         return
 
+    # doc count in the tab label. page_tabs keeps the right tab open even when the count changes
     up_tab, docs_tab = page_tabs([f"📤 {t('rp_add')}", f"📁 {t('rp_mine')} ({len(docs)})"], "rp_tab")
 
     with up_tab:
         _upload()
 
     with docs_tab:
+        # flash = (st function name, text), left by _upload
         if flash := st.session_state.pop("rp_flash", None):
             getattr(st, flash[0])(flash[1])
+        # 'found N medicines, set up reminders?' prompt after uploading a prescription
         if st.session_state.get("rx_prompt"):
             doc_id, n = st.session_state.rx_prompt
             st.info(t("rp_meds_found", n=n))
             _reminders_button(doc_id, "rx_prompt_btn")
+        # filter by kind
         pick = st.radio(t("rp_mine"), list(FILTERS), format_func=t, horizontal=True, label_visibility="collapsed")
         shown = [d for d in docs if FILTERS[pick] in (None, d["kind"])]
         if not shown:

@@ -4,6 +4,7 @@ from datetime import date
 from backend.db import get_conn, one, rows
 
 
+# the API turns this into a "pick another slot" message
 class SlotTaken(Exception):
     pass
 
@@ -15,10 +16,12 @@ DOC_WINDOWS = (0, 90, 180, 365, 730)  # days of reports & prescriptions (0 = don
 def book(
     patient_id: int, slot_id: int, consent_share: bool, symptoms_days: int = 90, docs_days: int = 0, reason: str = ""
 ) -> dict:
+    # anything not in the allowed lists falls back to the default instead of erroring
     symptoms_days = symptoms_days if symptoms_days in SYMPTOM_WINDOWS else 90
     docs_days = docs_days if docs_days in DOC_WINDOWS else 0
     conn = get_conn()
     try:
+        # rowcount 0 means someone else got there first (or the slot doesn't exist)
         cur = conn.execute("UPDATE slots SET booked = 1 WHERE id = ? AND booked = 0", (slot_id,))
         if cur.rowcount == 0:
             conn.rollback()
@@ -35,15 +38,18 @@ def book(
                 1 if consent_share else 0,
                 symptoms_days,
                 docs_days,
-                (reason or "").strip()[:300],
+                (reason or "").strip()[:300],  # cap the reason so nobody pastes an essay
             ),
         )
         conn.commit()
     finally:
         conn.close()
+    # read it back with the doctor/patient names joined in
     return get_appointment(appt_id)
 
 
+# one appointment with everything the screens need. has_prescription is 1 if a prescription the patient
+# shared is linked to this visit
 def get_appointment(appt_id: int):
     return one(
         "SELECT a.id, a.patient_id, a.doctor_id, a.consent_share, a.status, s.date, s.time, "
@@ -58,6 +64,7 @@ def get_appointment(appt_id: int):
     )
 
 
+# all of a doctor's appointments, oldest first
 def doctor_appointments(doctor_id: int):
     return rows(
         "SELECT a.id, a.patient_id, a.consent_share, a.status, s.date, s.time, p.name AS patient_name, "
@@ -70,6 +77,8 @@ def doctor_appointments(doctor_id: int):
     )
 
 
+# front desk list for one doctor. history = done or already in the past, otherwise what's still coming up.
+# here has_prescription doesn't check doc.shared - the desk only needs to know if one was written
 def receptionist_appointments(doctor_id: int, history: bool = False):
     status_filter = "(a.status = 'completed' OR s.date < ?)" if history else "(a.status != 'completed' AND s.date >= ?)"
     return rows(

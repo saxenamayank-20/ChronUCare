@@ -5,6 +5,7 @@ import streamlit as st
 
 from frontend.i18n import t
 
+# english copy. the page itself shows t("disclaimer") so it follows the picked language
 DISCLAIMER = (
     "ChronUCare helps you track and talk to your doctor. It does not diagnose. "
     "In an emergency, go to the nearest hospital."
@@ -19,6 +20,7 @@ def page_tabs(labels: list[str], key: str):
     """sub-tabs that stay on the open one across reruns (buttons, saves, deletes).
     to jump to a tab after an action: st.session_state[f"{key}_go"] = index, then st.rerun().
     labels may change (a count, another language) - the same position stays open."""
+    # last run's labels, so if the label text changed we can still find the open tab by position
     old = st.session_state.get(f"{key}_labels") or []
     go_to = st.session_state.pop(f"{key}_go", None)
     if go_to is not None:
@@ -57,6 +59,7 @@ def trend_charts(entries: list[dict], key: str = ""):
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=df["date"], y=df["stool_count"], name=t("ch_stool"), mode="lines+markers"))
     fig.add_trace(go.Scatter(x=df["date"], y=df["pain"], name=t("ch_pain"), mode="lines+markers"))
+    # red x on days with blood, drawn on the stool line
     blood = df[df["blood"] == 1]
     fig.add_trace(
         go.Scatter(
@@ -78,9 +81,12 @@ def lab_chart(values: list[dict], meta: dict, title: str, key: str):
     df = pd.DataFrame(values)
     df["date"] = pd.to_datetime(df["date"])
     lo, hi = meta["low"], meta["high"]
+    # some headroom so the value labels above the dots don't get cut off
     top = max(df["value"].max(), hi) * 1.15
     fig = go.Figure()
+    # shaded band = usual range
     fig.add_hrect(y0=lo, y1=hi, fillcolor="#0F766E", opacity=0.08, line_width=0)
+    # orange dots for values outside the range
     colors = ["#C2410C" if (v > hi or v < lo) else "#0F766E" for v in df["value"]]
     fig.add_trace(
         go.Scatter(

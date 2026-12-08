@@ -8,6 +8,7 @@ import streamlit as st
 _ORDER = ["en", "hi", "mr", "bn", "ta", "te"]
 LANGS = {"en": "English", "hi": "हिन्दी"}
 
+# the big table, split into sections roughly by page
 S: dict[str, tuple[str, ...]] = {
     # ---------- page frame ----------
     "lang_label": ("Language", "भाषा", "भाषा", "ভাষা", "மொழி", "భాష"),
@@ -575,6 +576,7 @@ EXAMPLES = {
 }
 
 
+# the picked language, but only if it's switched on in LANGS
 def lang() -> str:
     code = st.session_state.get("lang", "en")
     return code if code in LANGS else "en"
@@ -582,9 +584,11 @@ def lang() -> str:
 
 def t(key: str, **kw) -> str:
     row = S.get(key)
+    # unknown key shows as the key itself, so a missing string is easy to spot on screen
     if row is None:
         return key
     i = _ORDER.index(lang())
+    # short row or empty string for this language -> english
     text = row[i] if i < len(row) and row[i] else row[0]
     return text.format(**kw) if kw else text
 
@@ -594,6 +598,7 @@ def window(days: int) -> str:
     return t(f"w_{days}") if f"w_{days}" in S else t("days_n", n=days)
 
 
+# examples in their language, plus one english one if they're not on english
 def examples() -> list[str]:
     return EXAMPLES.get(lang(), []) + ([] if lang() == "en" else EXAMPLES["en"][:1])
 
@@ -606,11 +611,13 @@ def init():
     st.query_params["lang"] = st.session_state.lang
 
 
+# on_change for the picker: copy the widget value over to lang and keep the url in sync
 def _changed():
     st.session_state.lang = st.session_state.lang_picker
     st.query_params["lang"] = st.session_state.lang
 
 
+# language dropdown in the top bar. container lets it go inside a column
 def picker(container=None):
     box = container or st
     box.selectbox(
