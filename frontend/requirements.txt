@@ -1,0 +1,7 @@
+# what Streamlit Cloud installs for the frontend (it reads this file because it sits next to app.py).
+# the frontend only talks to the API, so none of the backend's OCR / database / search packages are needed here.
+# keep these versions in step with uv.lock
+streamlit==1.68.0
+requests==2.34.2
+pandas==3.1.2
+plotly==7.2.0

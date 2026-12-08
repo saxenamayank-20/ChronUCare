@@ -45,7 +45,7 @@ Read every generated migration before committing it.
 uv run ruff check          # lint
 uv run ruff format         # format the code
 uv run mypy                # type checks
-uv run pytest              # tests (API tests use a throw-away SQLite database)
+uv run pytest              # tests (API tests use a throw-away SQLite database and uploads folder)
 ```
 
 To run the API tests on Postgres as well (the database is wiped, never use a real one):
@@ -109,11 +109,11 @@ python scripts/build_index.py
 
 The build skips the old app's own notes and one pirated copy, so only published papers and guidelines are used.
 
-## Tests
+## Deploying
 
-```
-python -m pytest -q
-```
+API on Render, frontend on Streamlit Community Cloud, Postgres on Neon, uploaded files in a private Cloudflare
+R2 bucket. The steps are in [DEPLOY.md](DEPLOY.md). Locally none of that is needed: with no settings the app
+uses a SQLite file and keeps uploads in `backend/data/uploads/`.
 
 ## What's demo-only
 
