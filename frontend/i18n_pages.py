@@ -249,7 +249,10 @@ PAGES = {
     "fd_pdf": ("Download PDF", "PDF डाउनलोड करें"),
     "fd_email_to": ("Email the summary to", "सारांश इस ईमेल पर भेजें"),
     "fd_email": ("Email summary", "सारांश ईमेल करें"),
-    "fd_email_sent": ("Email sent.", "ईमेल भेज दिया गया।"),
+    "fd_email_sent": (
+        "Email sent. It has a link to your summary that works for 7 days.",
+        "ईमेल भेज दिया गया। इसमें आपके सारांश का लिंक है जो 7 दिन तक चलेगा।",
+    ),
     "fd_open_mail": ("Open mail app", "मेल ऐप खोलें"),
     "fd_another": ("Book another appointment", "एक और अपॉइंटमेंट बुक करें"),
     # ---------- my appointments ----------
@@ -638,6 +641,20 @@ PAGES = {
     "ap_upcoming": ("📅 Upcoming", "📅 आने वाली"),
     "ap_past": ("🕘 Past (last 6 months)", "🕘 पिछली (पिछले 6 महीने)"),
     "ap_settings": ("⚙️ Sharing settings", "⚙️ साझा करने की सेटिंग"),
+    "ap_log": ("Who has looked at my data", "मेरा डेटा किसने देखा"),
+    "ap_log_sub": (
+        "Every time a doctor or receptionist opens your shared diary, reports or appointment, or someone opens a "
+        "summary you emailed, it shows up here. Times are in IST.",
+        "जब भी कोई डॉक्टर या रिसेप्शनिस्ट आपकी साझा डायरी, रिपोर्ट या अपॉइंटमेंट खोलता है, या कोई आपका ईमेल किया "
+        "सारांश खोलता है, वह यहाँ दिखता है। समय IST में है।",
+    ),
+    "ap_log_none": ("Nobody has looked at your data yet.", "अभी तक किसी ने आपका डेटा नहीं देखा।"),
+    "ap_log_when": ("When", "कब"),
+    "ap_log_who": ("Who", "किसने"),
+    "ap_log_what": ("What", "क्या"),
+    "ap_log_role_doctor": ("Doctor", "डॉक्टर"),
+    "ap_log_role_receptionist": ("Receptionist", "रिसेप्शनिस्ट"),
+    "ap_log_role_link": ("Emailed link", "ईमेल किया लिंक"),
     "ap_reason": ("Reason: {r}", "कारण: {r}"),
     "ap_no_reason": ("No reason given", "कारण नहीं लिखा"),
     "ap_none_upcoming": ("No upcoming appointments.", "कोई आने वाली अपॉइंटमेंट नहीं।"),

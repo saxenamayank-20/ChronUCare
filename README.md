@@ -73,7 +73,9 @@ Patients, doctors and receptionists sign in separately, each with their own dash
 - Receptionist login: http://localhost:8501/?role=receptionist (accounts are provided by the clinic)
 
 The API checks every request's session token: patients only ever see their own data, and a doctor only sees a
-patient's diary for an appointment with that doctor where the patient ticked "share".
+patient's diary for an appointment with that doctor where the patient ticked "share". Five wrong passwords lock an
+account for 15 minutes, and patients can see every time a doctor or receptionist opened their data. The full list
+of protections, and what's still missing, is in [SECURITY.md](SECURITY.md).
 
 Receptionists can view the clinic appointment queue, mark consultations complete, and upload the prescription scan
 for that appointment. The scan appears in the patient's Reports & Prescriptions and in the linked doctor's file.

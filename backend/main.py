@@ -2,19 +2,24 @@
 #   uvicorn backend.main:app --reload
 import json
 import os
+import re
+import secrets
 import smtplib
+import time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from urllib.parse import quote
 
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
 from backend.db import get_conn, init_db, is_postgres, one, rows
+from backend.guard import Guard
 from backend.services import (
+    access_log,
     auth,
     booking,
     chat,
@@ -44,6 +49,15 @@ def should_seed_demo() -> bool:
     return not is_postgres()
 
 
+def api_docs_enabled() -> bool:
+    """the /docs page lists every endpoint - handy on my laptop, a free map for attackers on a server.
+    on locally (SQLite), off on Postgres unless SHOW_API_DOCS=true"""
+    setting = os.getenv("SHOW_API_DOCS", "").strip().lower()
+    if setting:
+        return setting in ("1", "true", "yes")
+    return not is_postgres()
+
+
 # runs once when the server starts up, before it takes any requests
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
@@ -55,7 +69,15 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="ChronUCare API", lifespan=lifespan)
+_docs = api_docs_enabled()
+app = FastAPI(
+    title="ChronUCare API",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+)
+app.add_middleware(Guard)  # size limit + security headers on everything (backend/guard.py)
 
 
 # ---------- models ----------
@@ -176,10 +198,11 @@ class ReceptionistLoginIn(BaseModel):
 def _session(authorization: str | None = Header(None)) -> dict:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Please log in.")
-    s = auth.get_session(authorization.removeprefix("Bearer "))
+    token = authorization.removeprefix("Bearer ")
+    s = auth.get_session(token)
     if not s:
         raise HTTPException(401, "Your session has ended. Please log in again.")
-    return s
+    return {**s, "token": token}  # the token rides along for change-password, which keeps this login alive
 
 
 # these go in Depends() on each route - wrong kind of account gets a 403, otherwise you get their id
@@ -229,7 +252,10 @@ def health():
 # ---------- login ----------
 # same message for wrong username and wrong password so nobody can find out which usernames exist
 def _login(role: str, body: LoginIn):
-    r = auth.login(role, body.username, body.password)
+    try:
+        r = auth.login(role, body.username, body.password)
+    except auth.LockedOut as ex:  # too many wrong tries
+        raise HTTPException(429, str(ex)) from ex
     if not r:
         raise HTTPException(401, "Wrong username or password.")
     return r
@@ -247,13 +273,17 @@ def doctor_login(body: LoginIn):
 
 @app.post("/auth/receptionist/login")
 def receptionist_login(body: ReceptionistLoginIn):
-    r = auth.login("receptionist", body.username, body.password)
+    # the doctor id they typed must be the doctor they work for - a wrong one counts as a wrong try too
+    def right_doctor(rec_id: int) -> bool:
+        rec = one("SELECT doctor_id FROM receptionists WHERE id = ?", (rec_id,))
+        return rec is not None and rec["doctor_id"] == body.doctor_id
+
+    try:
+        r = auth.login("receptionist", body.username, body.password, also_check=right_doctor)
+    except auth.LockedOut as ex:
+        raise HTTPException(429, str(ex)) from ex
     if not r:
-        raise HTTPException(401, "Wrong username, password, or Doctor ID.")
-    # password was fine, now check they actually work for the doctor id they typed (same error either way)
-    rec = one("SELECT doctor_id FROM receptionists WHERE id = ?", (r["user"]["id"],))
-    if not rec or rec["doctor_id"] != body.doctor_id:
-        raise HTTPException(401, "Wrong username, password, or Doctor ID.")
+        raise HTTPException(401, "Wrong username, password, or Doctor ID.")  # same error whichever was wrong
     return r
 
 
@@ -273,8 +303,9 @@ def patient_register(body: PatientRegistrationIn):
         raise HTTPException(
             400, "Username must be 3–40 characters and use letters, numbers, dots, dashes or underscores."
         )
-    if len(password) < 8:
-        raise HTTPException(400, "Choose a password with at least 8 characters.")
+    problem = auth.password_problem(password, username)  # too short, too common, or has the username in it
+    if problem:
+        raise HTTPException(400, problem)
     result = auth.register_patient(name, username, password, body.phone, body.email, body.area)  # None = username taken
     if not result:
         raise HTTPException(409, "That username is already in use. Please choose another.")
@@ -630,33 +661,96 @@ def get_pdf(appointment_id: int | None = None, pid: int = Depends(current_patien
     )
 
 
+# emailing the summary: the mail has a link that works for LINK_DAYS, not the PDF itself - an attachment sits
+# in mailboxes forever, a link just stops working. and at most EMAILS_PER_DAY a day per patient, so nobody can
+# use our mail account to spam people
+LINK_DAYS = 7
+EMAILS_PER_DAY = 5
+EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+
+def _public_url(request: Request) -> str:
+    # where the API can be reached from outside. Render sets RENDER_EXTERNAL_URL itself; locally it's whatever
+    # address the request came in on
+    url = os.getenv("PUBLIC_API_URL") or os.getenv("RENDER_EXTERNAL_URL") or str(request.base_url)
+    return url.rstrip("/")
+
+
 @app.post("/share/email")
-def share_email(body: EmailIn, pid: int = Depends(current_patient)):
+def share_email(body: EmailIn, request: Request, pid: int = Depends(current_patient)):
     a = _own_appt(body.appointment_id, pid)
-    s = summary.build(pid, days=a["share_symptoms_days"])
-    text = summary.to_text(s, a)
+    to = body.to.strip()
+    if len(to) > 254 or not EMAIL_RE.fullmatch(to):
+        raise HTTPException(400, "That doesn't look like an email address.")
+    sent_today = one(
+        "SELECT COUNT(*) AS n FROM share_links WHERE patient_id = ? AND created_at > ?", (pid, time.time() - 86400)
+    )
+    if sent_today and sent_today["n"] >= EMAILS_PER_DAY:
+        raise HTTPException(429, f"You can email the summary {EMAILS_PER_DAY} times a day. Please try again tomorrow.")
+
+    token = secrets.token_urlsafe(32)
+    now = time.time()
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO share_links (token_hash, patient_id, appointment_id, sent_to, created_at, expires_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (auth.hash_token(token), pid, a["id"], to, now, now + LINK_DAYS * 86400),
+        )
+        conn.commit()
+    link = f"{_public_url(request)}/s/{token}"
+    until = date.fromtimestamp(now + LINK_DAYS * 86400).strftime("%d %b %Y")
+    text = (
+        f"Hello,\n\nHere is my ChronUCare health summary for my visit on {a['date']} at {a['time']}:\n\n{link}\n\n"
+        f"The link opens a PDF and works until {until}.\n"
+    )
     host, user, pwd = os.getenv("SMTP_HOST"), os.getenv("SMTP_USER"), os.getenv("SMTP_PASS")
-    # no smtp settings -> fall back to a mailto link that opens their own mail app
-    mailto = f"mailto:{body.to}?subject={quote('ChronUCare summary')}&body={quote(text)}"
+    # no smtp settings -> fall back to a mailto link that opens their own mail app (with the same link in it)
+    mailto = f"mailto:{quote(to)}?subject={quote('ChronUCare summary')}&body={quote(text)}"
     if not (host and user and pwd):
         return {"sent": False, "mailto": mailto, "reason": "Email isn't set up, opening your mail app instead."}
     try:
         msg = EmailMessage()
-        msg["Subject"], msg["From"], msg["To"] = "ChronUCare summary", user, body.to
+        msg["Subject"], msg["From"], msg["To"] = "ChronUCare summary", user, to
         msg.set_content(text)
-        msg.add_attachment(
-            summary.to_pdf(s, a), maintype="application", subtype="pdf", filename="chronucare_summary.pdf"
-        )
         with smtplib.SMTP_SSL(host, int(os.getenv("SMTP_PORT", "465")), timeout=10) as smtp:  # 465 = ssl straight away
             smtp.login(user, pwd)
             smtp.send_message(msg)
-        return {"sent": True}
+        return {"sent": True, "days": LINK_DAYS}
     except Exception as ex:  # never crash the demo over email
         return {
             "sent": False,
             "mailto": mailto,
             "reason": f"Email failed ({type(ex).__name__}), opening your mail app instead.",
         }
+
+
+# the link from the email. no login - the long random token in the url is the key - but it runs out after
+# LINK_DAYS, and every open shows up in the patient's access list
+@app.get("/s/{token}")
+def open_share_link(token: str):
+    link = one(
+        "SELECT patient_id, appointment_id, sent_to, expires_at FROM share_links WHERE token_hash = ?",
+        (auth.hash_token(token),),
+    )
+    if not link or link["expires_at"] < time.time():
+        return HTMLResponse(
+            "<h3>This link has expired or doesn't exist.</h3>"
+            "<p>Please ask the patient to send their summary again.</p>",
+            status_code=404,
+        )
+    a = booking.get_appointment(link["appointment_id"])
+    if not a or a["patient_id"] != link["patient_id"]:  # the appointment was deleted since
+        return HTMLResponse("<h3>This summary is no longer available.</h3>", status_code=404)
+    access_log.record(link["patient_id"], "link", None, "Opened the emailed summary", f"sent to {link['sent_to']}")
+    pdf = summary.to_pdf(summary.build(link["patient_id"], days=a["share_symptoms_days"]), a)
+    return Response(
+        pdf, media_type="application/pdf", headers={"Content-Disposition": "inline; filename=chronucare_summary.pdf"}
+    )
+
+
+@app.get("/me/access-log")
+def my_access_log(pid: int = Depends(current_patient)):
+    return access_log.for_patient(pid)
 
 
 # ---------- doctor side ----------
@@ -715,6 +809,7 @@ def receptionist_appt_detail(appt_id: int, rec: dict = Depends(current_reception
     appt = booking.get_appointment(appt_id)
     if not appt or appt["doctor_id"] != rec["doctor_id"]:
         raise HTTPException(404, "Appointment not found.")
+    access_log.record(appt["patient_id"], "receptionist", rec["id"], "Opened your appointment", appt["date"])
     return appt
 
 
@@ -752,6 +847,7 @@ async def receptionist_upload_prescription(
         )
     except documents.BadFile as ex:
         raise HTTPException(400, str(ex)) from ex
+    access_log.record(appt["patient_id"], "receptionist", rec["id"], "Added a prescription", saved["title"])
     conn = get_conn()
     conn.execute(
         "INSERT INTO appointment_documents (appointment_id, document_id) VALUES (?, ?)", (appt_id, saved["id"])
@@ -825,6 +921,8 @@ def doctor_appt_detail(appt_id: int, did: int = Depends(current_doctor)):
     # documents.get gives None for deleted ones, so they just drop out
     out["appointment_prescriptions"] = [d for ref in linked_ids if (d := documents.get(pid, ref["id"]))]
     out["shared"] = bool(out["shared"] or out["appointment_prescriptions"])
+    if out["shared"]:  # only logged when there was something of theirs to see
+        access_log.record(pid, "doctor", did, "Opened your shared diary and reports", a["date"])
     return out
 
 
@@ -843,6 +941,7 @@ async def doctor_upload_prescription(
         )
     except documents.BadFile as ex:
         raise HTTPException(400, str(ex)) from ex
+    access_log.record(a["patient_id"], "doctor", did, "Added a prescription", saved["title"])
     conn = get_conn()
     conn.execute(
         "INSERT INTO appointment_documents (appointment_id, document_id) VALUES (?, ?)", (appt_id, saved["id"])
@@ -873,6 +972,7 @@ def doctor_document_file(appt_id: int, doc_id: int, did: int = Depends(current_d
     if not f:
         raise HTTPException(404, "Document not found.")
     data, mime, name = f
+    access_log.record(a["patient_id"], "doctor", did, "Opened a file", d["title"] if d else "")
     return Response(data, media_type=mime, headers={"Content-Disposition": f'inline; filename="{quote(name)}"'})
 
 
@@ -887,18 +987,13 @@ def ask(body: AskIn, s: dict = Depends(_session)):
 # ---------- account ----------
 @app.post("/auth/change-password")
 def change_password(body: ChangePasswordIn, s: dict = Depends(_session)):
-    # table name comes from ROLE_TABLE, not from the user, so the f-string sql below is safe
-    table = auth.ROLE_TABLE[s["role"]]
-    user = one(f"SELECT id, password_hash FROM {table} WHERE id = ?", (s["user_id"],))
-    if not user or not auth.verify_password(body.current_password, user["password_hash"]):
-        raise HTTPException(400, "Current password is incorrect.")
-    # same 8 character rule as signup
-    if len(body.new_password) < 8:
-        raise HTTPException(400, "New password must be at least 8 characters.")
-    conn = get_conn()
-    conn.execute(
-        f"UPDATE {table} SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new_password), s["user_id"])
-    )
-    conn.commit()
-    conn.close()
+    # same rules as sign up; every other login of this account gets logged out
+    try:
+        problem = auth.change_password(
+            s["role"], s["user_id"], body.current_password, body.new_password, keep_token=s["token"]
+        )
+    except auth.LockedOut as ex:
+        raise HTTPException(429, str(ex)) from ex
+    if problem:
+        raise HTTPException(400, problem)
     return {"ok": True}

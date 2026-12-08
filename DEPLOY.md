@@ -68,6 +68,10 @@ You don't need to create tables: the API sets them up when it starts.
 `doctor123`, listed in the README). That is right for a demo, and wrong for real patients: before real people use
 it, set `SEED_DEMO` to `false` and start with a fresh database.
 
+Two optional settings you normally don't need: `SHOW_API_DOCS=true` turns the `/docs` endpoint list back on (it's
+off on the server on purpose), and `PUBLIC_API_URL` overrides the address used in emailed summary links (Render
+fills it in itself). What's protected and how is in [SECURITY.md](SECURITY.md).
+
 ## 4. Streamlit Community Cloud: the frontend
 
 1. On [share.streamlit.io](https://share.streamlit.io) click **Create app**, then deploy a public app from GitHub.

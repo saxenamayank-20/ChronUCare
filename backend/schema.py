@@ -196,13 +196,53 @@ activities = Table(
     Column("created_at", Text, server_default=NOW),
 )
 
+# only a sha256 of each login token is kept, never the token itself - someone who gets a copy of this table
+# still can't log in as anyone (see auth.py)
 sessions = Table(
     "sessions",
     metadata,
-    Column("token", Text, primary_key=True),
+    Column("token_hash", Text, primary_key=True),
     Column("role", Text),
     Column("user_id", Integer),
     Column("expires_at", Float),  # unix time, from time.time()
+)
+
+# wrong passwords per account, so guessing gets locked out after a few tries (auth.py).
+# key is "<role>:<username>" - usernames that don't exist get counted too, so the lock-out can't be used to
+# find out which ones do
+login_attempts = Table(
+    "login_attempts",
+    metadata,
+    Column("key", Text, primary_key=True),
+    Column("failures", Integer, nullable=False),
+    Column("last_failure", Float, nullable=False),
+    Column("locked_until", Float),
+)
+
+# every time a doctor, receptionist or an emailed link looks at a patient's data - the patient can see this list
+access_log = Table(
+    "access_log",
+    metadata,
+    _id(),
+    Column("patient_id", Integer, nullable=False, index=True),
+    Column("viewer_role", Text),  # doctor / receptionist / link
+    Column("viewer_id", Integer),
+    Column("viewer_name", Text),  # kept as it was at the time, even if the account changes later
+    Column("action", Text),
+    Column("detail", Text),
+    Column("at", Text),  # UTC, "2026-12-08 10:15:00"
+)
+
+# links to a summary that got emailed. like sessions, only the hash of the link's secret is stored
+share_links = Table(
+    "share_links",
+    metadata,
+    Column("token_hash", Text, primary_key=True),
+    Column("patient_id", Integer, nullable=False, index=True),
+    Column("appointment_id", Integer),
+    Column("sent_to", Text),
+    Column("created_at", Float, nullable=False),
+    Column("expires_at", Float, nullable=False),
 )
 
 # uploaded reports/prescriptions when the database is Postgres and no R2 bucket is set up (see storage.py).

@@ -25,6 +25,8 @@ WHAT = [
     ("appointment_documents", "appointment_id IN (SELECT id FROM appointments WHERE patient_id = :p)"),
     ("documents", "patient_id = :p"),
     ("appointments", "patient_id = :p"),
+    ("access_log", "patient_id = :p"),
+    ("share_links", "patient_id = :p"),
     ("sessions", "role = 'patient' AND user_id = :p"),
 ]
 

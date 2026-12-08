@@ -1,5 +1,6 @@
-# patient's bookings: upcoming, the last 6 months of past visits (with the reason), and sharing defaults
-from datetime import date
+# patient's bookings: upcoming, the last 6 months of past visits (with the reason), sharing defaults, and who
+# has looked at their data
+from datetime import date, datetime, timedelta
 
 import streamlit as st
 
@@ -8,6 +9,8 @@ from frontend.components.ui import page_tabs
 from frontend.i18n import t, window
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
+
+IST = timedelta(hours=5, minutes=30)
 
 # the specialties we have translations for, anything else shows as the backend sends it
 SPECIALTIES = ("Gastroenterologist", "General Physician", "Dietitian")
@@ -39,6 +42,31 @@ def _defaults():
                 st.toast(t("ap_saved"))
             except ApiError as e:
                 st.error(str(e))
+
+
+# every look at their data by a doctor, receptionist or emailed link (backend/services/access_log.py)
+def _access_log():
+    st.divider()
+    st.markdown(f"**{t('ap_log')}**")
+    st.caption(t("ap_log_sub"))
+    log = api.attempt(api.get, "/me/access-log")
+    if log is None:
+        return
+    if not log:
+        st.info(t("ap_log_none"))
+        return
+    table = [
+        {
+            # stored in UTC, shown in IST (+5:30)
+            t("ap_log_when"): (datetime.fromisoformat(r["at"]) + IST).strftime("%d %b %Y, %I:%M %p"),
+            t("ap_log_who"): f"{r['viewer_name']} ({t('ap_log_role_' + r['viewer_role'])})"
+            if r["viewer_role"] != "link"
+            else t("ap_log_role_link"),
+            t("ap_log_what"): r["action"] + (f" · {r['detail']}" if r["detail"] else ""),
+        }
+        for r in log
+    ]
+    st.dataframe(table, hide_index=True, width="stretch")
 
 
 # past visits just say visited, upcoming ones show what the doctor can see
@@ -92,3 +120,4 @@ def render():
             _card(a, past=True)
     with set_tab:
         _defaults()
+        _access_log()
