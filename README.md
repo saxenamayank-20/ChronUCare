@@ -74,8 +74,7 @@ Patients, doctors and receptionists sign in separately, each with their own dash
 
 The API checks every request's session token: patients only ever see their own data, and a doctor only sees a
 patient's diary for an appointment with that doctor where the patient ticked "share". Five wrong passwords lock an
-account for 15 minutes, and patients can see every time a doctor or receptionist opened their data. The full list
-of protections, and what's still missing, is in [SECURITY.md](SECURITY.md).
+account for 15 minutes, and patients can see every time a doctor or receptionist opened their data.
 
 Receptionists can view the clinic appointment queue, mark consultations complete, and upload the prescription scan
 for that appointment. The scan appears in the patient's Reports & Prescriptions and in the linked doctor's file.
@@ -118,7 +117,7 @@ The build skips the old app's own notes and one pirated copy, so only published 
 ## Deploying
 
 API on Render, frontend on Streamlit Community Cloud, Postgres on Neon (uploaded files are kept in the database
-there), all on free plans with no card. The steps are in [DEPLOY.md](DEPLOY.md). Locally none of that is needed: with no settings the app
+there), all on free plans with no card. Locally none of that is needed: with no settings the app
 uses a SQLite file and keeps uploads in `backend/data/uploads/`.
 
 ## What's demo-only

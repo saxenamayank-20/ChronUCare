@@ -25,4 +25,7 @@ screenshots.zip
 .DS_Store
 .vscode/
 .idea/
-DEPLOY.md/
+
+# private notes, kept on this machine only
+DEPLOY.md
+SECURITY.md
