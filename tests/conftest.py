@@ -15,17 +15,16 @@ BACKENDS = ["sqlite"] + (["postgres"] if os.getenv("TEST_DATABASE_URL") else [])
 @pytest.fixture(scope="module", params=BACKENDS)
 def client(request, tmp_path_factory):
     from backend import db
-    from backend.services import documents
+    from backend.services import storage
 
     tmp = tmp_path_factory.mktemp(request.param)
     url = f"sqlite:///{tmp / 'test.db'}" if request.param == "sqlite" else os.environ["TEST_DATABASE_URL"]
-    old_upload_dir = documents.UPLOAD_DIR
-    documents.UPLOAD_DIR = tmp / "uploads"
+    storage.use_store(storage.LocalStore(tmp / "uploads"))  # never the real folder or an R2 bucket
     db.use_database(url)
     db.reset_db()  # empty tables built from the migrations; the app seeds demo data on start
     from backend.main import app
 
     with TestClient(app) as c:
         yield c
-    documents.UPLOAD_DIR = old_upload_dir
+    storage.use_store(None)
     db.use_database(db.database_url())

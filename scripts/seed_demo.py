@@ -2,14 +2,13 @@
 #   python scripts/seed_demo.py
 # change CITY / the doctor list below to match where you're demoing
 import random
-import shutil
 import sys
 from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from backend.db import get_conn, reset_db  # noqa: E402
-from backend.services import documents  # noqa: E402
+from backend.services import storage  # noqa: E402
 from backend.services.auth import hash_password  # noqa: E402
 
 CITY = "Jabalpur"
@@ -95,7 +94,7 @@ def add_past_visits(conn, today):
 
 def main():
     reset_db()  # every table emptied and rebuilt from the migrations
-    shutil.rmtree(documents.UPLOAD_DIR, ignore_errors=True)  # uploaded reports belong to the old data
+    storage.get_store().clear()  # uploaded reports belong to the old data
     today = date.today()
     conn = get_conn()
     for i, (name, phone, email, area, lat, lon, username, flare) in enumerate(PATIENTS, start=1):

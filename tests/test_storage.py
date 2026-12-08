@@ -1,0 +1,59 @@
+# uploaded files: the local folder store, and the R2 store against a fake S3 (moto) - no real bucket, no keys
+import boto3
+import pytest
+from moto import mock_aws
+
+from backend.services import storage
+
+
+def test_local_store_round_trip(tmp_path):
+    s = storage.LocalStore(tmp_path / "uploads")
+    s.put("7/a.pdf", b"%PDF-1", "application/pdf")
+    assert s.get("7/a.pdf") == b"%PDF-1"
+    assert s.get("7/missing.pdf") is None
+    s.delete("7/a.pdf")
+    s.delete("7/a.pdf")  # deleting twice is fine
+    assert s.get("7/a.pdf") is None
+
+
+def test_local_store_stays_in_its_folder(tmp_path):
+    s = storage.LocalStore(tmp_path / "uploads")
+    with pytest.raises(ValueError):
+        s.put("../outside.txt", b"x", "text/plain")
+
+
+@mock_aws
+def test_r2_store_round_trip_and_clear():
+    client = boto3.client("s3", region_name="us-east-1")
+    client.create_bucket(Bucket="files")
+    client.put_object(Bucket="files", Key="not-ours.txt", Body=b"keep me")
+    s = storage.R2Store(client, "files")
+
+    s.put("3/x.png", b"\x89PNG", "image/png")
+    assert s.get("3/x.png") == b"\x89PNG"
+    head = client.head_object(Bucket="files", Key="uploads/3/x.png")
+    assert head["ContentType"] == "image/png"
+    assert s.get("3/nope.png") is None
+
+    s.put("4/y.pdf", b"%PDF", "application/pdf")
+    s.delete("3/x.png")
+    assert s.get("3/x.png") is None
+    s.clear()  # removes only our uploads/ prefix
+    assert s.get("4/y.pdf") is None
+    assert client.get_object(Bucket="files", Key="not-ours.txt")["Body"].read() == b"keep me"
+
+
+def test_r2_settings(monkeypatch):
+    for name in storage.R2_SETTINGS:
+        monkeypatch.delenv(name, raising=False)
+    assert storage.r2_from_env() is None  # nothing set -> local folder
+
+    monkeypatch.setenv("R2_BUCKET", "files")
+    with pytest.raises(RuntimeError, match="R2_ACCOUNT_ID"):  # half set up -> refuse to start
+        storage.r2_from_env()
+
+    for name in storage.R2_SETTINGS:
+        monkeypatch.setenv(name, "x")
+    store = storage.r2_from_env()
+    assert isinstance(store, storage.R2Store)
+    assert store.client.meta.endpoint_url == "https://x.r2.cloudflarestorage.com"

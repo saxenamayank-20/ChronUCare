@@ -1,13 +1,13 @@
-# reports & prescriptions: files are kept on disk (backend/data/uploads/<patient>/), never served directly -
-# only through the logged-in API. text is read with OCR (RapidOCR, runs offline) so it can be read and searched.
+# reports & prescriptions: files go to the store in storage.py (a local folder, or a private R2 bucket when deployed)
+# and are never served directly - only through the logged-in API.
+# text is read with OCR (RapidOCR, runs offline) so it can be read and searched.
 import io
 import uuid
 from pathlib import Path
 
 from backend.db import get_conn, one, rows
-from backend.services import labs
+from backend.services import labs, storage
 
-UPLOAD_DIR = Path(__file__).resolve().parent.parent / "data" / "uploads"
 MAX_BYTES = 10 * 1024 * 1024
 MAX_PDF_PAGES = 5
 KINDS = {"report": "Lab / test report", "scan": "Scan / imaging", "prescription": "Prescription", "other": "Other"}
@@ -86,10 +86,8 @@ def save(
     kind = kind if kind in KINDS else "other"
     text, status = read_text(data, mime)
 
-    folder = UPLOAD_DIR / str(patient_id)
-    folder.mkdir(parents=True, exist_ok=True)
-    stored = f"{uuid.uuid4().hex}{ext}"
-    (folder / stored).write_bytes(data)
+    stored = f"{uuid.uuid4().hex}{ext}"  # random name: nothing about the patient or the file in it
+    storage.get_store().put(storage.key_for(patient_id, stored), data, mime)
 
     conn = get_conn()
     doc_id = conn.insert(
@@ -143,8 +141,8 @@ def file_bytes(patient_id: int, doc_id: int):
     d = one("SELECT stored_name, mime, filename FROM documents WHERE id = ? AND patient_id = ?", (doc_id, patient_id))
     if not d:
         return None
-    path = UPLOAD_DIR / str(patient_id) / d["stored_name"]
-    return (path.read_bytes(), d["mime"], d["filename"]) if path.exists() else None
+    data = storage.get_store().get(storage.key_for(patient_id, d["stored_name"]))
+    return (data, d["mime"], d["filename"]) if data is not None else None
 
 
 def update(patient_id: int, doc_id: int, changes: dict) -> dict | None:
@@ -176,7 +174,7 @@ def delete(patient_id: int, doc_id: int) -> bool:
     d = one("SELECT stored_name FROM documents WHERE id = ? AND patient_id = ?", (doc_id, patient_id))
     if not d:
         return False
-    (UPLOAD_DIR / str(patient_id) / d["stored_name"]).unlink(missing_ok=True)
+    storage.get_store().delete(storage.key_for(patient_id, d["stored_name"]))
     labs.delete_for_document(patient_id, doc_id)
     conn = get_conn()
     conn.execute("DELETE FROM documents WHERE id = ? AND patient_id = ?", (doc_id, patient_id))
