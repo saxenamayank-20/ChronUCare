@@ -27,8 +27,10 @@ def _food(f):
 
 def _tick(m_id, slot, key):
     try:
-        api.post("/me/medicines/taken", {"medicine_id": m_id, "slot": slot, "date": date.today().isoformat(),
-                                        "taken": st.session_state[key]})
+        api.post(
+            "/me/medicines/taken",
+            {"medicine_id": m_id, "slot": slot, "date": date.today().isoformat(), "taken": st.session_state[key]},
+        )
     except ApiError as e:
         st.session_state.med_error = str(e)
 
@@ -106,22 +108,51 @@ def _edit_fields(prefix: str, m: dict):
     c1, c2 = st.columns([2, 1])
     name = c1.text_input(t("md_name"), m.get("name", ""), key=f"{prefix}_name")
     dose = c2.text_input(t("md_dose"), m.get("dose", ""), key=f"{prefix}_dose")
-    slots = st.pills(t("md_times"), SLOTS, default=m.get("slots") or ["morning"], selection_mode="multi",
-                     format_func=lambda s: t("slot_" + s), key=f"{prefix}_slots")
+    slots = st.pills(
+        t("md_times"),
+        SLOTS,
+        default=m.get("slots") or ["morning"],
+        selection_mode="multi",
+        format_func=lambda s: t("slot_" + s),
+        key=f"{prefix}_slots",
+    )
     c1, c2, c3 = st.columns(3)
-    freq = c1.radio(t("md_freq"), ["daily", "weekly"], index=0 if m.get("frequency", "daily") == "daily" else 1,
-                    format_func=lambda f: t("md_" + f), key=f"{prefix}_freq")
-    weekday = c2.selectbox(t("md_weekday"), range(7), index=date.today().weekday(),
-                           format_func=lambda d: t(f"wd_{d}"), key=f"{prefix}_wd", disabled=freq == "daily")
-    food = c3.radio(t("md_food"), ["after", "before", ""], index=["after", "before", ""].index(m.get("food", "")),
-                    format_func=lambda f: _food(f) or t("md_food_any"), key=f"{prefix}_food")
+    freq = c1.radio(
+        t("md_freq"),
+        ["daily", "weekly"],
+        index=0 if m.get("frequency", "daily") == "daily" else 1,
+        format_func=lambda f: t("md_" + f),
+        key=f"{prefix}_freq",
+    )
+    weekday = c2.selectbox(
+        t("md_weekday"),
+        range(7),
+        index=date.today().weekday(),
+        format_func=lambda d: t(f"wd_{d}"),
+        key=f"{prefix}_wd",
+        disabled=freq == "daily",
+    )
+    food = c3.radio(
+        t("md_food"),
+        ["after", "before", ""],
+        index=["after", "before", ""].index(m.get("food", "")),
+        format_func=lambda f: _food(f) or t("md_food_any"),
+        key=f"{prefix}_food",
+    )
     c1, c2 = st.columns(2)
     start = c1.date_input(t("md_start"), date.today(), key=f"{prefix}_start")
     days = c2.number_input(t("md_days"), 0, 365, int(m.get("days") or 0), key=f"{prefix}_days")
-    return {"name": name, "dose": dose, "slots": slots or ["morning"], "frequency": freq, "weekday": weekday,
-            "food": food, "start_date": start.isoformat(),
-            "end_date": (start + timedelta(days=days - 1)).isoformat() if days else None,
-            "document_id": m.get("document_id")}
+    return {
+        "name": name,
+        "dose": dose,
+        "slots": slots or ["morning"],
+        "frequency": freq,
+        "weekday": weekday,
+        "food": food,
+        "start_date": start.isoformat(),
+        "end_date": (start + timedelta(days=days - 1)).isoformat() if days else None,
+        "document_id": m.get("document_id"),
+    }
 
 
 def _add():
@@ -136,8 +167,12 @@ def _add():
     else:
         ids = [d["id"] for d in rx]
         pre = st.session_state.pop("med_doc", None)
-        doc_id = st.selectbox(t("md_pick_rx"), ids, index=ids.index(pre) if pre in ids else 0,
-                              format_func=lambda i: next(f"{d['title']} · {d['doc_date']}" for d in rx if d["id"] == i))
+        doc_id = st.selectbox(
+            t("md_pick_rx"),
+            ids,
+            index=ids.index(pre) if pre in ids else 0,
+            format_func=lambda i: next(f"{d['title']} · {d['doc_date']}" for d in rx if d["id"] == i),
+        )
         found = api.get(f"/me/medicines/suggest/{doc_id}")["suggestions"]
         if not found:
             st.info(t("md_none_found"))

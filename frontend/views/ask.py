@@ -32,8 +32,11 @@ def _send(text: str):
 def _ask(question: str):
     # only real IBD questions are carried forward as context (not crisis, small talk or off-topic messages)
     msgs = st.session_state.chat
-    history = [m["content"] for m, reply in zip(msgs, msgs[1:])
-               if m["role"] == "user" and reply.get("data", {}).get("kind") in ("answer", "passages_only", "not_found")]
+    history = [
+        m["content"]
+        for m, reply in zip(msgs, msgs[1:], strict=False)
+        if m["role"] == "user" and reply.get("data", {}).get("kind") in ("answer", "passages_only", "not_found")
+    ]
     st.session_state.chat.append({"role": "user", "content": question})
     try:
         r = api.post("/ask", {"question": question, "history": history})
@@ -47,9 +50,13 @@ def _render_answer(r: dict, i: int, last: bool):
     if kind == "crisis":
         st.markdown(f'<div class="cu-crisis">{escape(r["answer"])}</div>', unsafe_allow_html=True)
         cols = st.columns(len(r["helplines"]))
-        for col, h in zip(cols, r["helplines"]):
-            col.link_button(f"📞 {h['label']}", f"tel:{h['tel']}", width="stretch",
-                            type="primary" if h is r["helplines"][0] else "secondary")
+        for col, h in zip(cols, r["helplines"], strict=False):
+            col.link_button(
+                f"📞 {h['label']}",
+                f"tel:{h['tel']}",
+                width="stretch",
+                type="primary" if h is r["helplines"][0] else "secondary",
+            )
         st.caption("Tele MANAS: free, confidential, 24×7 mental-health support from the Government of India.")
         return
     if kind == "error":
@@ -65,8 +72,11 @@ def _render_answer(r: dict, i: int, last: bool):
 
     for n, p in enumerate(r.get("points", [])):
         src = p["source"].removesuffix(".pdf") + (f", page {p['page']}" if p.get("page") else "")
-        st.markdown(f'<div class="cu-point{" first" if n == 0 else ""}">{escape(p["text"])}'
-                    f'<span class="cu-src">📄 {escape(src)}</span></div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="cu-point{" first" if n == 0 else ""}">{escape(p["text"])}'
+            f'<span class="cu-src">📄 {escape(src)}</span></div>',
+            unsafe_allow_html=True,
+        )
 
     if r.get("glossary"):
         words = " · ".join(f"<b>{g['term']}</b>: {g['meaning']}" for g in r["glossary"])
@@ -83,7 +93,7 @@ def _render_answer(r: dict, i: int, last: bool):
     if last and r.get("suggestions"):
         st.markdown('<div class="cu-next">You could also ask</div>', unsafe_allow_html=True)
         cols = st.columns(len(r["suggestions"]))
-        for k, (col, s) in enumerate(zip(cols, r["suggestions"])):
+        for k, (col, s) in enumerate(zip(cols, r["suggestions"], strict=False)):
             col.button(s, key=f"sugg_{i}_{k}", on_click=_send, args=(s,), width="stretch")
 
 
@@ -98,11 +108,15 @@ def render():
         st.session_state.chat = []
         st.rerun()
     if is_doctor:
-        st.caption("Answers are sentences quoted word for word from the IBD research papers and guidelines loaded "
-                   "into ChronUCare, each with its source and page. Nothing is generated. Follow-up questions work.")
+        st.caption(
+            "Answers are sentences quoted word for word from the IBD research papers and guidelines loaded "
+            "into ChronUCare, each with its source and page. Nothing is generated. Follow-up questions work."
+        )
     else:
-        st.caption("Answers come only from the research papers and guidelines loaded into ChronUCare, with the "
-                   "source shown. Ask follow-up questions any time. Not medical advice.")
+        st.caption(
+            "Answers come only from the research papers and guidelines loaded into ChronUCare, with the "
+            "source shown. Ask follow-up questions any time. Not medical advice."
+        )
 
     typed = st.chat_input("Ask about Crohn's, colitis, diet, sleep, stress... (English or Hinglish)")
     question = typed or st.session_state.pop("chat_pending", None)
@@ -111,10 +125,17 @@ def render():
 
     if not st.session_state.chat:
         with st.chat_message("assistant", avatar="🩺"):
-            st.write("Hi! Ask me anything about Crohn's, colitis or gut health. "
-                     "I'll answer from the research papers and show you where it comes from.")
-            for k, (col, s) in enumerate(zip(st.columns(3), ["What can trigger a flare?", "Does stress affect IBD?",
-                                                             "How does IBD affect sleep?"])):
+            st.write(
+                "Hi! Ask me anything about Crohn's, colitis or gut health. "
+                "I'll answer from the research papers and show you where it comes from."
+            )
+            for k, (col, s) in enumerate(
+                zip(
+                    st.columns(3),
+                    ["What can trigger a flare?", "Does stress affect IBD?", "How does IBD affect sleep?"],
+                    strict=False,
+                )
+            ):
                 col.button(s, key=f"start_{k}", on_click=_send, args=(s,), width="stretch")
         return
 

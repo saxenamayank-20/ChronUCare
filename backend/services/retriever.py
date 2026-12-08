@@ -3,6 +3,7 @@
 import pickle
 import re
 from pathlib import Path
+from typing import Any
 
 from sklearn.metrics.pairwise import cosine_similarity
 
@@ -21,22 +22,54 @@ HEALTH_WORDS = re.compile(
     r"child|children|kids|baby|calprotectin|endoscopy|scope|mri|ct|ultrasound|fistula|stricture|"
     r"ulcer\w*|probiotic\w*|microbio\w*|yogurt|curd|a2|gluten|wheat|spicy|vegetarian|protein|calcium|"
     r"mesalamine|mesalazine|azathioprine|infliximab|adalimumab|vedolizumab|ustekinumab|tofacitinib|"
-    r"budesonide|prednisolone|methotrexate|cmv|infection|vaccine\w*|cancer|risk|cause\w*|cure)\b", re.I)
+    r"budesonide|prednisolone|methotrexate|cmv|infection|vaccine\w*|cancer|risk|cause\w*|cure)\b",
+    re.I,
+)
 
 # Hinglish words -> English, so they can match the (English) papers
 HINGLISH = {
-    "khoon": "blood bleeding", "dard": "pain", "pet": "abdominal stomach", "khana": "food diet",
-    "dawai": "medicine medication", "dawa": "medicine medication", "neend": "sleep", "bukhar": "fever",
-    "thakan": "fatigue", "thakaan": "fatigue", "doodh": "milk dairy", "dahi": "yogurt dairy",
-    "tanav": "stress", "tension": "stress anxiety", "ulti": "vomiting", "kabz": "constipation",
-    "dast": "diarrhoea", "vajan": "weight", "wajan": "weight", "bacche": "children", "bachche": "children",
+    "khoon": "blood bleeding",
+    "dard": "pain",
+    "pet": "abdominal stomach",
+    "khana": "food diet",
+    "dawai": "medicine medication",
+    "dawa": "medicine medication",
+    "neend": "sleep",
+    "bukhar": "fever",
+    "thakan": "fatigue",
+    "thakaan": "fatigue",
+    "doodh": "milk dairy",
+    "dahi": "yogurt dairy",
+    "tanav": "stress",
+    "tension": "stress anxiety",
+    "ulti": "vomiting",
+    "kabz": "constipation",
+    "dast": "diarrhoea",
+    "vajan": "weight",
+    "wajan": "weight",
+    "bacche": "children",
+    "bachche": "children",
     # plain English -> the words papers use
-    "eat": "diet dietary food nutrition", "eating": "diet dietary food nutrition", "food": "diet dietary nutrition",
-    "foods": "diet dietary nutrition", "children": "paediatric pediatric children", "kids": "paediatric pediatric children",
-    "child": "paediatric pediatric children", "baby": "paediatric pediatric infant", "tired": "fatigue",
-    "tiredness": "fatigue", "sad": "depression mood", "worried": "anxiety", "trigger": "risk flare relapse",
-    "triggers": "risk flare relapse", "cause": "risk", "causes": "risk", "safe": "safety risk",
-    "poop": "stool bowel", "loose": "diarrhoea", "bleeding": "blood rectal bleeding",
+    "eat": "diet dietary food nutrition",
+    "eating": "diet dietary food nutrition",
+    "food": "diet dietary nutrition",
+    "foods": "diet dietary nutrition",
+    "children": "paediatric pediatric children",
+    "kids": "paediatric pediatric children",
+    "child": "paediatric pediatric children",
+    "baby": "paediatric pediatric infant",
+    "tired": "fatigue",
+    "tiredness": "fatigue",
+    "sad": "depression mood",
+    "worried": "anxiety",
+    "trigger": "risk flare relapse",
+    "triggers": "risk flare relapse",
+    "cause": "risk",
+    "causes": "risk",
+    "safe": "safety risk",
+    "poop": "stool bowel",
+    "loose": "diarrhoea",
+    "bleeding": "blood rectal bleeding",
 }
 
 _cache = None
@@ -82,32 +115,44 @@ def search(query: str, top_k: int = 4) -> list[dict]:
     scores = cosine_similarity(q_vec, idx["matrix"]).ravel()
     best = scores.argsort()[::-1][:top_k]
     return [
-        {"i": int(i), "text": idx["chunks"][i]["text"], "source": idx["chunks"][i]["source"],
-         "page": idx["chunks"][i]["page"], "score": round(float(scores[i]), 3)}
-        for i in best if scores[i] >= THRESHOLD
+        {
+            "i": int(i),
+            "text": idx["chunks"][i]["text"],
+            "source": idx["chunks"][i]["source"],
+            "page": idx["chunks"][i]["page"],
+            "score": round(float(scores[i]), 3),
+        }
+        for i in best
+        if scores[i] >= THRESHOLD
     ]
 
 
 # ---------- picking readable sentences ----------
-_BAD = re.compile(r"et al|doi|https?:|www\.|©|\bfig(ure)?\b|\btable\b|supplementar|\bp\s*[<=>]|95%|\bci\b|"
-                  r"\b(or|hr|rr|aor)\s*[=:]?\s*\d|\bn\s*=|copyright|licen[cs]e|journal|abstract|keywords|"
-                  r"correspond|received|accepted|university|department|grant|funding|\bvol\b|issn", re.I)
+_BAD = re.compile(
+    r"et al|doi|https?:|www\.|©|\bfig(ure)?\b|\btable\b|supplementar|\bp\s*[<=>]|95%|\bci\b|"
+    r"\b(or|hr|rr|aor)\s*[=:]?\s*\d|\bn\s*=|copyright|licen[cs]e|journal|abstract|keywords|"
+    r"correspond|received|accepted|university|department|grant|funding|\bvol\b|issn",
+    re.I,
+)
 
 
 def _clean(s: str) -> str:
-    s = re.sub(r"\[[\d,\s–-]+\]", "", s)                     # [12], [3-5]
-    s = re.sub(r"\((?:[^()]*\d{4}[a-z]?;?)+\)", "", s)       # (Smith 2019; Lee 2020)
+    s = re.sub(r"\[[\d,\s–-]+\]", "", s)  # [12], [3-5]
+    s = re.sub(r"\((?:[^()]*\d{4}[a-z]?;?)+\)", "", s)  # (Smith 2019; Lee 2020)
     s = re.sub(r"(?<=[a-z.,])\d{1,3}(?:[,–-]\d{1,3})*(?=\s|$)", "", s)  # superscript refs: flares.12
-    s = re.sub(r"(\w)- (\w)", r"\1\2", s)                     # hyphenation from line breaks
-    s = re.sub(r"^(Page\s+\d+\s+)", "", s)                   # page labels glued to the sentence
+    s = re.sub(r"(\w)- (\w)", r"\1\2", s)  # hyphenation from line breaks
+    s = re.sub(r"^(Page\s+\d+\s+)", "", s)  # page labels glued to the sentence
     return re.sub(r"\s+", " ", s).strip()
 
 
 # a real finding has a verb; reference-list titles ("Effect of smoking on Crohn's disease.") don't
-_VERB = re.compile(r"\b(is|are|was|were|be|been|can|may|might|could|should|must|will|would|has|have|had|does|do|did|"
-                   r"seems?|appears?|remains?|shows?|showed|suggests?|suggested|increases?|increased|reduces?|"
-                   r"reduced|improves?|improved|causes?|caused|helps?|affects?|affected|leads?|led|includes?|"
-                   r"included|occurs?|occurred|needs?|found|influences?|depends?|contains?|requires?|develops?)\b", re.I)
+_VERB = re.compile(
+    r"\b(is|are|was|were|be|been|can|may|might|could|should|must|will|would|has|have|had|does|do|did|"
+    r"seems?|appears?|remains?|shows?|showed|suggests?|suggested|increases?|increased|reduces?|"
+    r"reduced|improves?|improved|causes?|caused|helps?|affects?|affected|leads?|led|includes?|"
+    r"included|occurs?|occurred|needs?|found|influences?|depends?|contains?|requires?|develops?)\b",
+    re.I,
+)
 
 
 def _readable(s: str) -> bool:
@@ -129,10 +174,11 @@ def _case_counts():
     # how often each word appears lowercase vs Capitalised across all papers
     global _case
     if _case is None:
-        low, cap = {}, {}
+        low: dict[str, float] = {}
+        cap: dict[str, float] = {}
         for c in _load()["chunks"]:
             words = c["text"].split()
-            for prev, w in zip(words, words[1:]):
+            for prev, w in zip(words, words[1:], strict=False):
                 w = re.sub(r"[^A-Za-z]", "", w)
                 if len(w) < 2:
                     continue
@@ -152,7 +198,7 @@ def _spliced(s: str) -> bool:
     words = s.split()
     if re.search(r"[a-z][A-Z]{2,}", s):  # glued words like "labMATERIALS"
         return True
-    for prev, w in zip(words, words[1:]):
+    for prev, w in zip(words, words[1:], strict=False):
         if prev[-1] in ".:;?!)" or not w[0].isupper() or w.isupper() or not prev[-1].islower():
             continue
         k = re.sub(r"[^a-z]", "", w.lower())
@@ -176,12 +222,18 @@ def _overlap(a: str, b: str) -> float:
 
 
 # study-method / case-report sentences are hard to read for patients - rank them down
-_METHOD = re.compile(r"\b(we|our|us)\b|\bstud(y|ies)\b|cohort|analys[ie]s|participants|randomi[sz]ed|baseline|"
-                     r"sensitivity|enrolled|year-old|gentleman|\bcase\b|presented|threshold|\bscore|odds|hazard|"
-                     r"regression|statistic|endpoint|placebo|trial|outcome measure|questionnaire", re.I)
+_METHOD = re.compile(
+    r"\b(we|our|us)\b|\bstud(y|ies)\b|cohort|analys[ie]s|participants|randomi[sz]ed|baseline|"
+    r"sensitivity|enrolled|year-old|gentleman|\bcase\b|presented|threshold|\bscore|odds|hazard|"
+    r"regression|statistic|endpoint|placebo|trial|outcome measure|questionnaire",
+    re.I,
+)
 # practical sentences (what helps, what to avoid, what raises risk) - rank them up
-_ADVICE = re.compile(r"\b(should|recommend\w*|help\w*|avoid\w*|important|can|may|risk|improv\w*|reduc\w*|"
-                     r"increas\w*|linked|associated|benefit\w*|common|often)\b", re.I)
+_ADVICE = re.compile(
+    r"\b(should|recommend\w*|help\w*|avoid\w*|important|can|may|risk|improv\w*|reduc\w*|"
+    r"increas\w*|linked|associated|benefit\w*|common|often)\b",
+    re.I,
+)
 
 
 def _style(s: str) -> float:
@@ -198,9 +250,10 @@ def key_points(query: str, passages: list[dict], n: int = 3) -> list[dict]:
     vec = idx["vectorizer"]
     sims = cosine_similarity(vec.transform([expand(query)]), vec.transform([s for s, _ in cands])).ravel()
     # sentence relevance, nudged by how good its passage was
-    ranked = sorted(range(len(cands)), key=lambda k: sims[k] + 0.5 * cands[k][1]["score"] + _style(cands[k][0]),
-                    reverse=True)
-    out = []
+    ranked = sorted(
+        range(len(cands)), key=lambda k: sims[k] + 0.5 * cands[k][1]["score"] + _style(cands[k][0]), reverse=True
+    )
+    out: list[dict[str, Any]] = []
     for k in ranked:
         s, p = cands[k]
         if sims[k] < 0.08 or any(_overlap(s, o["text"]) > 0.6 for o in out):

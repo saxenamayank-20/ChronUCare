@@ -22,10 +22,15 @@ def _defaults():
     st.caption(t("ap_defaults_sub"))
     with st.form("share_defaults", border=False):
         c1, c2 = st.columns(2)
-        sym = c1.selectbox(t("ap_def_sym"), s["symptom_windows"], format_func=window,
-                           index=s["symptom_windows"].index(s["default_symptoms_days"]))
-        docs = c2.selectbox(t("ap_def_docs"), s["doc_windows"], format_func=window,
-                            index=s["doc_windows"].index(s["default_docs_days"]))
+        sym = c1.selectbox(
+            t("ap_def_sym"),
+            s["symptom_windows"],
+            format_func=window,
+            index=s["symptom_windows"].index(s["default_symptoms_days"]),
+        )
+        docs = c2.selectbox(
+            t("ap_def_docs"), s["doc_windows"], format_func=window, index=s["doc_windows"].index(s["default_docs_days"])
+        )
         if st.form_submit_button(t("ap_save"), type="primary"):
             try:
                 api.put("/me/settings", {"default_symptoms_days": sym, "default_docs_days": docs})
@@ -60,11 +65,15 @@ def render():
         return
     today = date.today().isoformat()
     upcoming = [a for a in appts if a["date"] >= today and a["status"] != "completed"]
-    past = sorted((a for a in appts if a["date"] < today or a["status"] == "completed"),
-                  key=lambda a: (a["date"], a["time"]), reverse=True)
+    past = sorted(
+        (a for a in appts if a["date"] < today or a["status"] == "completed"),
+        key=lambda a: (a["date"], a["time"]),
+        reverse=True,
+    )
 
-    up_tab, past_tab, set_tab = page_tabs([f"{t('ap_upcoming')} ({len(upcoming)})", f"{t('ap_past')} ({len(past)})",
-                                           t("ap_settings")], "ap_tab")
+    up_tab, past_tab, set_tab = page_tabs(
+        [f"{t('ap_upcoming')} ({len(upcoming)})", f"{t('ap_past')} ({len(past)})", t("ap_settings")], "ap_tab"
+    )
     with up_tab:
         if not upcoming:
             st.info(t("ap_none_upcoming"))

@@ -8,15 +8,18 @@ from frontend.components import helpbot
 
 
 # ---------- help bot ----------
-@pytest.mark.parametrize("q,page", [
-    ("where do I upload my prescription", "reports"),
-    ("how to add lab report", "reports"),
-    ("exercise kaise karu", "fitness"),
-    ("how do I write today's diary", "diary"),
-    ("show my progress chart", "trends"),
-    ("I want to book a doctor", "find_doctor"),
-    ("who can see my data", "appointments"),
-])
+@pytest.mark.parametrize(
+    "q,page",
+    [
+        ("where do I upload my prescription", "reports"),
+        ("how to add lab report", "reports"),
+        ("exercise kaise karu", "fitness"),
+        ("how do I write today's diary", "diary"),
+        ("show my progress chart", "trends"),
+        ("I want to book a doctor", "find_doctor"),
+        ("who can see my data", "appointments"),
+    ],
+)
 def test_helpbot_patient_navigation(q, page):
     assert helpbot.answer(q, "patient").get("page") == page
 
@@ -42,8 +45,15 @@ def test_helpbot_unknown():
 
 
 # ---------- documents ----------
-@pytest.mark.parametrize("head,mime", [(b"%PDF-1.7", "application/pdf"), (b"\x89PNG\r\n", "image/png"),
-                                       (b"\xff\xd8\xff\xe0", "image/jpeg"), (b"RIFF0000WEBP", "image/webp")])
+@pytest.mark.parametrize(
+    "head,mime",
+    [
+        (b"%PDF-1.7", "application/pdf"),
+        (b"\x89PNG\r\n", "image/png"),
+        (b"\xff\xd8\xff\xe0", "image/jpeg"),
+        (b"RIFF0000WEBP", "image/webp"),
+    ],
+)
 def test_sniff_accepts(head, mime):
     assert documents.sniff(head + b"x" * 20)[0] == mime
 
@@ -79,14 +89,18 @@ def test_flare_plan_has_no_hard_exercise():
     assert keys == {"breathing", "stretch", "slow_walk"}
 
 
-@pytest.mark.parametrize("q", ["remind me to take my medicines", "where is my medicine checklist",
-                               "दवा का रिमाइंडर", "how do I add a tablet"])
+@pytest.mark.parametrize(
+    "q", ["remind me to take my medicines", "where is my medicine checklist", "दवा का रिमाइंडर", "how do I add a tablet"]
+)
 def test_helpbot_medicines_page(q):
     assert helpbot.answer(q, "patient").get("page") == "medicines"
 
 
-@pytest.mark.parametrize("q", ["should i take this tablet twice", "is it safe to stop my medicine",
-                               "कौन सी दवा लेनी चाहिए"])
+@pytest.mark.parametrize(
+    "q", ["should i take this tablet twice", "is it safe to stop my medicine", "कौन सी दवा लेनी चाहिए"]
+)
 def test_helpbot_medicine_advice_goes_to_doctor(q):
-    assert "only help with using the app" in helpbot.answer(q, "patient")["text"] or \
-        "सिर्फ़ ऐप" in helpbot.answer(q, "patient")["text"]
+    assert (
+        "only help with using the app" in helpbot.answer(q, "patient")["text"]
+        or "सिर्फ़ ऐप" in helpbot.answer(q, "patient")["text"]
+    )

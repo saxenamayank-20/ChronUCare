@@ -21,15 +21,16 @@ def _call(method, path, timeout=TIMEOUT, **kw):
     try:
         r = requests.request(method, API + path, timeout=timeout, headers=_headers(), **kw)
     except requests.exceptions.ConnectionError:
-        raise ApiError("Can't reach the backend. Start it with: uvicorn backend.main:app --reload")
+        raise ApiError("Can't reach the backend. Start it with: uv run uvicorn backend.main:app --reload") from None
     except requests.exceptions.Timeout:
-        raise ApiError("The backend took too long to answer. Try again.")
+        raise ApiError("The backend took too long to answer. Try again.") from None
     if r.status_code == 401 and st.session_state.get("auth"):
         # token expired or revoked - drop it so the app shows the login page again (keep the language)
         lang = st.session_state.get("lang", "en")
         st.session_state.clear()
         st.session_state.lang = lang
         from frontend.i18n import t
+
         st.session_state.flash = t("session_ended")
         st.rerun()
     if r.status_code >= 400:

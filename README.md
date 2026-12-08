@@ -6,23 +6,36 @@ It does not diagnose anything. It only tracks, flags "contact your doctor", and 
 
 ## Run it
 
-```
-python -m venv .venv
-.venv\Scripts\activate          # Windows
-source .venv/bin/activate       # Mac/Linux
-pip install -r requirements.txt
-
-python scripts/seed_demo.py      # fake demo data (run again any time to reset)
-uvicorn backend.main:app --reload
-```
-
-In a second terminal (same venv):
+The project uses [uv](https://docs.astral.sh/uv/) for Python, packages and the virtual environment
+(`pyproject.toml` + `uv.lock`). Install uv once, then:
 
 ```
-streamlit run frontend/app.py
+uv sync                                   # creates .venv with the exact locked versions
+
+uv run python scripts/seed_demo.py        # fake demo data (run again any time to reset)
+uv run uvicorn backend.main:app --reload
+```
+
+In a second terminal:
+
+```
+uv run streamlit run frontend/app.py
 ```
 
 Backend docs: http://127.0.0.1:8000/docs
+
+## Checks
+
+```
+uv run ruff check          # lint
+uv run ruff format         # format the code
+uv run mypy                # type checks
+uv run pytest              # tests
+```
+
+Add a package with `uv add <name>` (or `uv add --dev <name>` for tools), never `pip install`. After changing
+packages, refresh `requirements.txt` for hosts that read it:
+`uv export --no-hashes --no-dev --no-header -o requirements.txt`.
 
 ## Logging in
 

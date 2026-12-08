@@ -4,15 +4,15 @@
 import json
 
 QUESTIONS = {
-    "night": ["yes", "no"],                 # woke up at night to pass stool
-    "mucus": ["yes", "no"],                 # mucus / slimy discharge in stool
+    "night": ["yes", "no"],  # woke up at night to pass stool
+    "mucus": ["yes", "no"],  # mucus / slimy discharge in stool
     "stool_form": ["hard", "normal", "soft", "watery"],
     "appetite": ["normal", "less", "very_poor"],
-    "nausea": ["yes", "no"],                # vomiting or feeling like vomiting
-    "tired": ["yes", "no"],                 # very tired / weak
+    "nausea": ["yes", "no"],  # vomiting or feeling like vomiting
+    "tired": ["yes", "no"],  # very tired / weak
     "missed_dose": ["yes", "no", "no_medicine"],
-    "painkiller": ["yes", "no"],            # NSAIDs like ibuprofen / diclofenac
-    "outside_food": ["yes", "no"],          # outside or new food
+    "painkiller": ["yes", "no"],  # NSAIDs like ibuprofen / diclofenac
+    "outside_food": ["yes", "no"],  # outside or new food
     "other_symptoms": ["joints", "mouth_ulcers", "eyes", "skin"],  # multi-select; empty = none
 }
 
@@ -71,5 +71,7 @@ def counts(entries: list[dict]) -> dict:
         c["appetite_low"] += x.get("appetite") in ("less", "very_poor")
         for s in x.get("other_symptoms", []):
             c[s] += 1
-    return {"answered_days": answered,
-            "items": [{"key": k, "label": DOCTOR_LABELS[k], "days": n} for k, n in c.items() if n]}
+    return {
+        "answered_days": answered,
+        "items": [{"key": k, "label": DOCTOR_LABELS[k], "days": n} for k, n in c.items() if n],
+    }

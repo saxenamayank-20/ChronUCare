@@ -3,7 +3,7 @@
 # suggestions are NEVER added on their own - the patient checks and confirms each one (OCR can misread names).
 import json
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from backend.db import get_conn, one, rows
 
@@ -19,16 +19,25 @@ def _times(text: str) -> tuple[list[str], str]:
     t = text.lower()
     m = re.search(r"\b([01])\s*-\s*([01])\s*-\s*([01])\b", t)  # 1-0-1 style (morning-afternoon-night)
     if m:
-        return [s for s, on in zip(("morning", "afternoon", "night"), m.groups()) if on == "1"] or ["morning"], "daily"
+        return [s for s, on in zip(("morning", "afternoon", "night"), m.groups(), strict=False) if on == "1"] or [
+            "morning"
+        ], "daily"
     if re.search(r"once\s+(a|per)\s+week|weekly|every\s+week|hafte\s+me", t):
         return ["morning"], "weekly"
     if re.search(r"\b(thrice|three\s+times|tds|tid)\b", t):
         return ["morning", "afternoon", "night"], "daily"
     if re.search(r"\b(twice|two\s+times|bd|bid)\b", t):
         return ["morning", "night"], "daily"
-    slots = [s for s, words in (("morning", r"morning|subah|\bam\b|breakfast"), ("afternoon", r"afternoon|lunch|dopahar"),
-                                ("evening", r"evening|shaam"), ("night", r"night|bedtime|\bhs\b|raat|dinner"))
-             if re.search(words, t)]
+    slots = [
+        s
+        for s, words in (
+            ("morning", r"morning|subah|\bam\b|breakfast"),
+            ("afternoon", r"afternoon|lunch|dopahar"),
+            ("evening", r"evening|shaam"),
+            ("night", r"night|bedtime|\bhs\b|raat|dinner"),
+        )
+        if re.search(words, t)
+    ]
     return slots or ["morning"], "daily"
 
 
@@ -53,11 +62,25 @@ def suggest(text: str) -> list[dict]:
         if len(name) < 3:
             continue
         slots, freq = _times(rest)
-        food = "after" if re.search(r"after\s+(food|meal)|khane\s+ke\s+baad|\bpc\b", rest, re.I) else \
-               "before" if re.search(r"before\s+(food|meal)|empty\s+stomach|khane\s+se\s+pehle|\bac\b", rest, re.I) else ""
-        out.append({"name": name.title() if name.islower() else name, "dose": s.group(0) if s else "",
-                    "form": m.group(1).lower().rstrip("s"), "slots": slots, "frequency": freq, "food": food,
-                    "days": _duration_days(rest), "line": line.strip()})
+        food = (
+            "after"
+            if re.search(r"after\s+(food|meal)|khane\s+ke\s+baad|\bpc\b", rest, re.I)
+            else "before"
+            if re.search(r"before\s+(food|meal)|empty\s+stomach|khane\s+se\s+pehle|\bac\b", rest, re.I)
+            else ""
+        )
+        out.append(
+            {
+                "name": name.title() if name.islower() else name,
+                "dose": s.group(0) if s else "",
+                "form": m.group(1).lower().rstrip("s"),
+                "slots": slots,
+                "frequency": freq,
+                "food": food,
+                "days": _duration_days(rest),
+                "line": line.strip(),
+            }
+        )
     return out
 
 
@@ -83,10 +106,17 @@ def clean(m: dict) -> dict:
     name = (m.get("name") or "").strip()[:80]
     if not name:
         raise ValueError("Please write the medicine name.")
-    return {"name": name, "dose": (m.get("dose") or "").strip()[:40], "slots": slots, "frequency": freq,
-            "weekday": int(m["weekday"] if m.get("weekday") is not None else date.fromisoformat(start).weekday()) % 7,
-            "food": m.get("food") if m.get("food") in ("before", "after") else "", "start_date": start,
-            "end_date": end, "document_id": m.get("document_id")}
+    return {
+        "name": name,
+        "dose": (m.get("dose") or "").strip()[:40],
+        "slots": slots,
+        "frequency": freq,
+        "weekday": int(m["weekday"] if m.get("weekday") is not None else date.fromisoformat(start).weekday()) % 7,
+        "food": m.get("food") if m.get("food") in ("before", "after") else "",
+        "start_date": start,
+        "end_date": end,
+        "document_id": m.get("document_id"),
+    }
 
 
 def add(patient_id: int, m: dict) -> dict:
@@ -95,8 +125,19 @@ def add(patient_id: int, m: dict) -> dict:
     cur = conn.execute(
         "INSERT INTO medicines (patient_id, document_id, name, dose, slots, frequency, weekday, food, start_date, "
         "end_date, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
-        (patient_id, c["document_id"], c["name"], c["dose"], json.dumps(c["slots"]), c["frequency"], c["weekday"],
-         c["food"], c["start_date"], c["end_date"]))
+        (
+            patient_id,
+            c["document_id"],
+            c["name"],
+            c["dose"],
+            json.dumps(c["slots"]),
+            c["frequency"],
+            c["weekday"],
+            c["food"],
+            c["start_date"],
+            c["end_date"],
+        ),
+    )
     conn.commit()
     mid = cur.lastrowid
     conn.close()
@@ -111,10 +152,23 @@ def update(patient_id: int, med_id: int, changes: dict):
     c = clean(merged)
     active = 1 if merged.get("active", 1) else 0
     conn = get_conn()
-    conn.execute("UPDATE medicines SET name=?, dose=?, slots=?, frequency=?, weekday=?, food=?, start_date=?, "
-                 "end_date=?, active=? WHERE id = ? AND patient_id = ?",
-                 (c["name"], c["dose"], json.dumps(c["slots"]), c["frequency"], c["weekday"], c["food"],
-                  c["start_date"], c["end_date"], active, med_id, patient_id))
+    conn.execute(
+        "UPDATE medicines SET name=?, dose=?, slots=?, frequency=?, weekday=?, food=?, start_date=?, "
+        "end_date=?, active=? WHERE id = ? AND patient_id = ?",
+        (
+            c["name"],
+            c["dose"],
+            json.dumps(c["slots"]),
+            c["frequency"],
+            c["weekday"],
+            c["food"],
+            c["start_date"],
+            c["end_date"],
+            active,
+            med_id,
+            patient_id,
+        ),
+    )
     conn.commit()
     conn.close()
     return _row(one("SELECT * FROM medicines WHERE id = ?", (med_id,)))
@@ -137,8 +191,12 @@ def due_on(m: dict, day: date) -> bool:
 
 def checklist(patient_id: int, day: date, now: datetime | None = None) -> list[dict]:
     now = now or datetime.now()
-    taken = {(r["medicine_id"], r["slot"]) for r in rows(
-        "SELECT medicine_id, slot FROM med_logs WHERE patient_id = ? AND date = ?", (patient_id, day.isoformat()))}
+    taken = {
+        (r["medicine_id"], r["slot"])
+        for r in rows(
+            "SELECT medicine_id, slot FROM med_logs WHERE patient_id = ? AND date = ?", (patient_id, day.isoformat())
+        )
+    }
     out = []
     for m in list_for(patient_id, active_only=True):
         if not due_on(m, day):
@@ -146,9 +204,19 @@ def checklist(patient_id: int, day: date, now: datetime | None = None) -> list[d
         for s in m["slots"]:
             at = SLOTS[s]
             done = (m["id"], s) in taken
-            late = (not done and day == now.date() and at < now.strftime("%H:%M"))
-            out.append({"medicine_id": m["id"], "name": m["name"], "dose": m["dose"], "food": m["food"], "slot": s,
-                        "time": at, "taken": done, "overdue": late})
+            late = not done and day == now.date() and at < now.strftime("%H:%M")
+            out.append(
+                {
+                    "medicine_id": m["id"],
+                    "name": m["name"],
+                    "dose": m["dose"],
+                    "food": m["food"],
+                    "slot": s,
+                    "time": at,
+                    "taken": done,
+                    "overdue": late,
+                }
+            )
     return sorted(out, key=lambda x: (x["time"], x["name"]))
 
 
@@ -156,11 +224,15 @@ def set_taken(patient_id: int, med_id: int, slot: str, day: str, taken: bool):
     if not one("SELECT id FROM medicines WHERE id = ? AND patient_id = ?", (med_id, patient_id)) or slot not in SLOTS:
         raise ValueError("Medicine not found.")
     conn = get_conn()
-    conn.execute("DELETE FROM med_logs WHERE patient_id = ? AND medicine_id = ? AND slot = ? AND date = ?",
-                 (patient_id, med_id, slot, day))
+    conn.execute(
+        "DELETE FROM med_logs WHERE patient_id = ? AND medicine_id = ? AND slot = ? AND date = ?",
+        (patient_id, med_id, slot, day),
+    )
     if taken:
-        conn.execute("INSERT INTO med_logs (patient_id, medicine_id, slot, date) VALUES (?, ?, ?, ?)",
-                     (patient_id, med_id, slot, day))
+        conn.execute(
+            "INSERT INTO med_logs (patient_id, medicine_id, slot, date) VALUES (?, ?, ?, ?)",
+            (patient_id, med_id, slot, day),
+        )
     conn.commit()
     conn.close()
 
@@ -186,15 +258,18 @@ def adherence(patient_id: int, days: int = 7, today: date | None = None, now: da
 
 def missed(patient_id: int, days: int = 14, end: date | None = None, now: datetime | None = None) -> list[dict]:
     """doses not ticked, newest first - for the doctor"""
-    return [{"date": d.isoformat(), "name": x["name"], "dose": x["dose"], "slot": x["slot"], "time": x["time"]}
-            for d, x in _doses(patient_id, days, end or date.today(), now) if not x["taken"]]
+    return [
+        {"date": d.isoformat(), "name": x["name"], "dose": x["dose"], "slot": x["slot"], "time": x["time"]}
+        for d, x in _doses(patient_id, days, end or date.today(), now)
+        if not x["taken"]
+    ]
 
 
 # ---------- phone reminders ----------
 def calendar_ics(patient_id: int) -> str:
     """one repeating event per medicine and time, with an alarm - import once, the phone reminds every day"""
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//ChronUCare//Medicines//EN", "CALSCALE:GREGORIAN"]
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     days = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
     for m in list_for(patient_id, active_only=True):
         for s in m["slots"]:
@@ -204,10 +279,21 @@ def calendar_ics(patient_id: int) -> str:
                 rule += f";UNTIL={m['end_date'].replace('-', '')}T235959"
             title = f"💊 {m['name']} {m['dose']}".strip()
             food = {"after": " (after food)", "before": " (before food)"}.get(m["food"], "")
-            lines += ["BEGIN:VEVENT", f"UID:chronucare-med-{m['id']}-{s}@chronucare", f"DTSTAMP:{stamp}",
-                      f"DTSTART:{start:%Y%m%dT%H%M%S}", "DURATION:PT10M", f"RRULE:{rule}",
-                      f"SUMMARY:{title}{food}", "DESCRIPTION:Tick it off in ChronUCare > My Medicines",
-                      "BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{title}", "TRIGGER:PT0M", "END:VALARM",
-                      "END:VEVENT"]
+            lines += [
+                "BEGIN:VEVENT",
+                f"UID:chronucare-med-{m['id']}-{s}@chronucare",
+                f"DTSTAMP:{stamp}",
+                f"DTSTART:{start:%Y%m%dT%H%M%S}",
+                "DURATION:PT10M",
+                f"RRULE:{rule}",
+                f"SUMMARY:{title}{food}",
+                "DESCRIPTION:Tick it off in ChronUCare > My Medicines",
+                "BEGIN:VALARM",
+                "ACTION:DISPLAY",
+                f"DESCRIPTION:{title}",
+                "TRIGGER:PT0M",
+                "END:VALARM",
+                "END:VEVENT",
+            ]
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"

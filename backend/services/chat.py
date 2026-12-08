@@ -17,39 +17,63 @@ _SELF_HARM = re.compile(
     r"not\s+worth\s+living|"
     # Hinglish / Hindi
     r"khud\s*kushi|aatm\s*hatya|atm\s*hatya|aatmhatya|mar\s+ja(na|un|unga|ungi|ana)|marna\s+chah|"
-    r"jeena\s+nahi|jeene\s+ka\s+(mann|man|dil)\s+nahi|zindagi\s+(khatam|se\s+tang)|mujhe\s+marna", re.I)
-_PEOPLE = (r"husband|wife|father|mother|dad|mom|mum|papa|mummy|brother|sister|son|daughter|boss|friend|family|"
-           r"neighbou?r|parents?|in-?laws?|teacher|colleague|boyfriend|girlfriend|partner|child|kids?|baby")
+    r"jeena\s+nahi|jeene\s+ka\s+(mann|man|dil)\s+nahi|zindagi\s+(khatam|se\s+tang)|mujhe\s+marna",
+    re.I,
+)
+_PEOPLE = (
+    r"husband|wife|father|mother|dad|mom|mum|papa|mummy|brother|sister|son|daughter|boss|friend|family|"
+    r"neighbou?r|parents?|in-?laws?|teacher|colleague|boyfriend|girlfriend|partner|child|kids?|baby"
+)
 _HARM_OTHERS = re.compile(
     r"\b(kill|murder|hurt|stab|shoot|poison)(ing)?\s+(him|her|them|someone|somebody|everyone|people|"
-    r"(my|the|that|this)\s+(" + _PEOPLE + r"))\b|\bmaar\s+(dunga|dungi|daalunga|dalunga)|jaan\s+se\s+maar", re.I)
+    r"(my|the|that|this)\s+(" + _PEOPLE + r"))\b|\bmaar\s+(dunga|dungi|daalunga|dalunga)|jaan\s+se\s+maar",
+    re.I,
+)
 # everyday idioms that are about symptoms, not about dying - removed before the crisis check
-_IDIOM = re.compile(r"\b(pain|it|this|cramps?|stomach|tummy|dard|symptoms?|work|heat|flare|diarrh\w*|bloating|"
-                    r"gas|acidity|headache|back)\s+(is|are|'s)\s+(literally\s+|really\s+|just\s+)?killing\s+me\b", re.I)
+_IDIOM = re.compile(
+    r"\b(pain|it|this|cramps?|stomach|tummy|dard|symptoms?|work|heat|flare|diarrh\w*|bloating|"
+    r"gas|acidity|headache|back)\s+(is|are|'s)\s+(literally\s+|really\s+|just\s+)?killing\s+me\b",
+    re.I,
+)
 
 
 def _crisis(kind: str) -> dict:
     if kind == "others":
-        text = ("It sounds like you're going through something really intense right now. Please don't act on "
-                "these thoughts - talk to someone who can help, right now. Tele MANAS is free, confidential and "
-                "open 24×7. If anyone is in immediate danger, call 112.")
+        text = (
+            "It sounds like you're going through something really intense right now. Please don't act on "
+            "these thoughts - talk to someone who can help, right now. Tele MANAS is free, confidential and "
+            "open 24×7. If anyone is in immediate danger, call 112."
+        )
     else:
-        text = ("I'm really sorry you're feeling this way. You don't have to carry this alone, and it's okay to "
-                "ask for help. Please talk to someone right now: Tele MANAS is free, confidential, open 24×7 and "
-                "speaks many Indian languages. If you're in immediate danger, call 112 or go to the nearest "
-                "hospital. Living with IBD can be exhausting - your doctor can help with this too.")
-    return {"kind": "crisis", "answer": text, "helplines": [
-        {"label": f"{TELE_MANAS['name']} {TELE_MANAS['short']}", "tel": TELE_MANAS["short"]},
-        {"label": f"{TELE_MANAS['name']} {TELE_MANAS['long']}", "tel": TELE_MANAS["long"].replace("-", "")},
-        {"label": f"Emergency {EMERGENCY}", "tel": EMERGENCY},
-    ]}
+        text = (
+            "I'm really sorry you're feeling this way. You don't have to carry this alone, and it's okay to "
+            "ask for help. Please talk to someone right now: Tele MANAS is free, confidential, open 24×7 and "
+            "speaks many Indian languages. If you're in immediate danger, call 112 or go to the nearest "
+            "hospital. Living with IBD can be exhausting - your doctor can help with this too."
+        )
+    return {
+        "kind": "crisis",
+        "answer": text,
+        "helplines": [
+            {"label": f"{TELE_MANAS['name']} {TELE_MANAS['short']}", "tel": TELE_MANAS["short"]},
+            {"label": f"{TELE_MANAS['name']} {TELE_MANAS['long']}", "tel": TELE_MANAS["long"].replace("-", "")},
+            {"label": f"Emergency {EMERGENCY}", "tel": EMERGENCY},
+        ],
+    }
 
 
 # ---------- small talk ----------
-_GREET = re.compile(r"^\s*(hi+|hello+|hey+|hii+|namaste|namaskar|good\s+(morning|afternoon|evening)|yo|hola)\b[\s!.]*$", re.I)
-_THANKS = re.compile(r"^\s*(thanks?|thank\s+you|thx|ty|dhanyavad|shukriya|ok(ay)?|great|cool|nice|got\s+it)\b[\s!.]*$", re.I)
+_GREET = re.compile(
+    r"^\s*(hi+|hello+|hey+|hii+|namaste|namaskar|good\s+(morning|afternoon|evening)|yo|hola)\b[\s!.]*$", re.I
+)
+_THANKS = re.compile(
+    r"^\s*(thanks?|thank\s+you|thx|ty|dhanyavad|shukriya|ok(ay)?|great|cool|nice|got\s+it)\b[\s!.]*$", re.I
+)
 _BYE = re.compile(r"^\s*(bye|goodbye|see\s+you|good\s*night|tata)\b[\s!.]*$", re.I)
-_ABOUT = re.compile(r"\b(who|what)\s+(are|r)\s+(you|u)\b|what\s+can\s+(you|u)\s+do|how\s+do(es)?\s+(you|this)\s+work|^\s*help\s*[?!.]*\s*$", re.I)
+_ABOUT = re.compile(
+    r"\b(who|what)\s+(are|r)\s+(you|u)\b|what\s+can\s+(you|u)\s+do|how\s+do(es)?\s+(you|this)\s+work|^\s*help\s*[?!.]*\s*$",
+    re.I,
+)
 
 STARTERS = [
     "What can trigger a flare?",
@@ -117,15 +141,24 @@ GLOSSARY = {
 
 FOLLOW_UP_HINT = re.compile(
     r"^\s*(and|also|what\s+about|how\s+about|why|how|is\s+it|does\s+it|can\s+it|what\s+if|tell\s+me\s+more|more)\b|"
-    r"\b(it|this|that|they|them|those|these|its|there)\b", re.I)
+    r"\b(it|this|that|they|them|those|these|its|there)\b",
+    re.I,
+)
 
-NOT_FOUND = ("I couldn't find this in the research papers I have, so I won't guess. "
-             "Please ask your doctor, or try asking in a different way.")
-MED_NOTE = ("Please don't start, stop or change any medicine without your doctor. "
-            "Here's what the papers say, to help you prepare questions for them.")
-MED_RE = re.compile(r"\b(stop|change|skip|increase|decrease|reduce|double|band kar|chhod|quit)\b.*"
-                    r"\b(medicine|medication|dose|tablet|pill|drug|dawai|dawa|steroid|injection)s?\b"
-                    r"|\b(medicine|medication|dose|tablet|dawai|dawa)s?\b.*\b(stop|band|chhod|skip)\b", re.I)
+NOT_FOUND = (
+    "I couldn't find this in the research papers I have, so I won't guess. "
+    "Please ask your doctor, or try asking in a different way."
+)
+MED_NOTE = (
+    "Please don't start, stop or change any medicine without your doctor. "
+    "Here's what the papers say, to help you prepare questions for them."
+)
+MED_RE = re.compile(
+    r"\b(stop|change|skip|increase|decrease|reduce|double|band kar|chhod|quit)\b.*"
+    r"\b(medicine|medication|dose|tablet|pill|drug|dawai|dawa|steroid|injection)s?\b"
+    r"|\b(medicine|medication|dose|tablet|dawai|dawa)s?\b.*\b(stop|band|chhod|skip)\b",
+    re.I,
+)
 
 _answerable: dict[str, bool] = {}
 
@@ -142,12 +175,14 @@ def _suggest(context: str, asked: list[str], n: int = 3) -> list[str]:
     if idx is None:
         return []
     from sklearn.metrics.pairwise import cosine_similarity
+
     vec = idx["vectorizer"]
     pool = [q for q in FOLLOW_UPS if q.lower() not in {a.lower() for a in asked}]
     if asked:  # drop suggestions that are basically a question already asked
-        near = cosine_similarity(vec.transform([retriever.expand(q) for q in pool]),
-                                 vec.transform([retriever.expand(a) for a in asked])).max(axis=1)
-        pool = [q for q, m in zip(pool, near) if m < 0.45]
+        near = cosine_similarity(
+            vec.transform([retriever.expand(q) for q in pool]), vec.transform([retriever.expand(a) for a in asked])
+        ).max(axis=1)
+        pool = [q for q, m in zip(pool, near, strict=False) if m < 0.45]
     if not pool:
         return []
     sims = cosine_similarity(vec.transform([retriever.expand(context)]), vec.transform(pool)).ravel()
@@ -170,10 +205,51 @@ def _gibberish(text: str) -> bool:
         return True
     idx = retriever.loaded()
     vocab = idx["vectorizer"].vocabulary_ if idx else {}
-    common = {"i", "a", "is", "the", "my", "me", "what", "how", "why", "can", "do", "does", "it", "to", "of",
-              "and", "in", "on", "for", "you", "are", "be", "should", "will", "with", "about", "when", "kya",
-              "hai", "mera", "mujhe", "kaise", "kyun", "ka", "ki", "ke", "se", "ko", "aur", "nahi", "haan"}
+    common = {
+        "i",
+        "a",
+        "is",
+        "the",
+        "my",
+        "me",
+        "what",
+        "how",
+        "why",
+        "can",
+        "do",
+        "does",
+        "it",
+        "to",
+        "of",
+        "and",
+        "in",
+        "on",
+        "for",
+        "you",
+        "are",
+        "be",
+        "should",
+        "will",
+        "with",
+        "about",
+        "when",
+        "kya",
+        "hai",
+        "mera",
+        "mujhe",
+        "kaise",
+        "kyun",
+        "ka",
+        "ki",
+        "ke",
+        "se",
+        "ko",
+        "aur",
+        "nahi",
+        "haan",
+    }
     from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
+
     known = sum(w in vocab or w in common or w in ENGLISH_STOP_WORDS or w in retriever.HINGLISH for w in words)
     return known / len(words) < 0.4
 
@@ -192,8 +268,16 @@ def reply(question: str, history: list[str] | None = None) -> dict:
     """history = the user's earlier questions in this chat, oldest first"""
     q = (question or "").strip()
     history = [h for h in (history or []) if h and h.strip()][-3:]
-    base = {"answer": "", "points": [], "passages": [], "suggestions": [], "glossary": [],
-            "found": False, "medicine_question": False, "kind": ""}
+    base = {
+        "answer": "",
+        "points": [],
+        "passages": [],
+        "suggestions": [],
+        "glossary": [],
+        "found": False,
+        "medicine_question": False,
+        "kind": "",
+    }
 
     # 1. safety first - never search, never small-talk, on a crisis message
     q_check = _IDIOM.sub(" ", q)
@@ -203,66 +287,112 @@ def reply(question: str, history: list[str] | None = None) -> dict:
         return {**base, **_crisis("others")}
 
     if retriever.loaded() is None:
-        return {**base, "kind": "error", "answer": "The research papers aren't loaded yet. Run: python scripts/build_index.py"}
+        return {
+            **base,
+            "kind": "error",
+            "answer": "The research papers aren't loaded yet. Run: python scripts/build_index.py",
+        }
 
     # 2. small talk
     if not q:
-        return {**base, "kind": "unclear", "answer": "Type a question about Crohn's, colitis or gut health.",
-                "suggestions": _starters()}
+        return {
+            **base,
+            "kind": "unclear",
+            "answer": "Type a question about Crohn's, colitis or gut health.",
+            "suggestions": _starters(),
+        }
     if _GREET.match(q):
-        return {**base, "kind": "smalltalk", "suggestions": _starters(history),
-                "answer": "Hi! I'm ChronUCare. Ask me anything about Crohn's, colitis or gut health and I'll answer "
-                          "from published research papers and guidelines, showing you where each answer comes from."}
+        return {
+            **base,
+            "kind": "smalltalk",
+            "suggestions": _starters(history),
+            "answer": "Hi! I'm ChronUCare. Ask me anything about Crohn's, colitis or gut health and I'll answer "
+            "from published research papers and guidelines, showing you where each answer comes from.",
+        }
     if _THANKS.match(q):
-        return {**base, "kind": "smalltalk", "answer": "You're welcome! Anything else you'd like to know?",
-                "suggestions": _suggest(" ".join(history), history) if history else _starters()}
+        return {
+            **base,
+            "kind": "smalltalk",
+            "answer": "You're welcome! Anything else you'd like to know?",
+            "suggestions": _suggest(" ".join(history), history) if history else _starters(),
+        }
     if _BYE.match(q):
         return {**base, "kind": "smalltalk", "answer": "Take care! Come back any time you have a question."}
     if _ABOUT.search(q):
-        return {**base, "kind": "smalltalk", "suggestions": _starters(history),
-                "answer": "I answer questions about Crohn's disease, ulcerative colitis and gut health using only "
-                          "the research papers and medical guidelines loaded into ChronUCare. I don't guess, I don't "
-                          "diagnose, and I'll tell you when the papers don't cover something. You can ask follow-up "
-                          "questions too, like \"what about children?\"."}
+        return {
+            **base,
+            "kind": "smalltalk",
+            "suggestions": _starters(history),
+            "answer": "I answer questions about Crohn's disease, ulcerative colitis and gut health using only "
+            "the research papers and medical guidelines loaded into ChronUCare. I don't guess, I don't "
+            "diagnose, and I'll tell you when the papers don't cover something. You can ask follow-up "
+            'questions too, like "what about children?".',
+        }
 
     med = bool(MED_RE.search(q))
 
     # 3. follow-ups: a short or pronoun-y message borrows the topic of the earlier questions
     if not retriever.is_health(q) and _gibberish(q):
-        return {**base, "kind": "unclear", "suggestions": _starters(history),
-                "answer": "Sorry, I didn't quite understand that. Could you say it another way? "
-                          "For example: \"Does stress cause flares?\""}
+        return {
+            **base,
+            "kind": "unclear",
+            "suggestions": _starters(history),
+            "answer": "Sorry, I didn't quite understand that. Could you say it another way? "
+            'For example: "Does stress cause flares?"',
+        }
     is_follow = bool(history) and bool(FOLLOW_UP_HINT.search(q) or len(q.split()) <= 3)
     search_q = (q + " " + " ".join(history)) if is_follow else q
     on_topic = retriever.is_health(q) or (is_follow and retriever.is_health(" ".join(history)))
 
     if not on_topic:
-        return {**base, "kind": "off_topic", "suggestions": _starters(history),
-                "answer": "I can only help with Crohn's, colitis and gut health, using the research papers I have. "
-                          "Here are some things you can ask me:"}
+        return {
+            **base,
+            "kind": "off_topic",
+            "suggestions": _starters(history),
+            "answer": "I can only help with Crohn's, colitis and gut health, using the research papers I have. "
+            "Here are some things you can ask me:",
+        }
 
     # 4. search the papers
     passages = retriever.search(search_q)
     points = retriever.key_points(search_q, passages) if passages else []
     if passages and not points:
         # the topic IS in the papers, but the PDF text is too jumbled to quote one clean sentence - say so honestly
-        return {**base, "kind": "passages_only", "found": True, "medicine_question": med,
-                "answer": ("Please don't start, stop or change any medicine without your doctor. " if med else "") +
-                          "The research papers cover this, but I couldn't pull out one clear sentence. "
-                          "Here are the relevant parts of the papers:",
-                "passages": [{k: p[k] for k in ("text", "source", "page", "score")} for p in passages[:3]],
-                "suggestions": _suggest(search_q, history + [q]), "followed_up": is_follow}
+        return {
+            **base,
+            "kind": "passages_only",
+            "found": True,
+            "medicine_question": med,
+            "answer": ("Please don't start, stop or change any medicine without your doctor. " if med else "")
+            + "The research papers cover this, but I couldn't pull out one clear sentence. "
+            "Here are the relevant parts of the papers:",
+            "passages": [{k: p[k] for k in ("text", "source", "page", "score")} for p in passages[:3]],
+            "suggestions": _suggest(search_q, history + [q]),
+            "followed_up": is_follow,
+        }
     if not points:
-        return {**base, "kind": "not_found", "medicine_question": med,
-                "answer": ("Please don't start, stop or change any medicine without your doctor. " if med else "") + NOT_FOUND,
-                "suggestions": _suggest(search_q, history + [q])}
+        return {
+            **base,
+            "kind": "not_found",
+            "medicine_question": med,
+            "answer": ("Please don't start, stop or change any medicine without your doctor. " if med else "")
+            + NOT_FOUND,
+            "suggestions": _suggest(search_q, history + [q]),
+        }
 
     lead = MED_NOTE if med else "Here's what the research papers say:"
-    return {**base, "kind": "answer", "found": True, "medicine_question": med, "answer": lead,
-            "points": points, "glossary": _glossary(points),
-            "passages": [{k: p[k] for k in ("text", "source", "page", "score")} for p in passages[:3]],
-            "suggestions": _suggest(search_q + " " + " ".join(p["text"] for p in points), history + [q]),
-            "followed_up": is_follow}
+    return {
+        **base,
+        "kind": "answer",
+        "found": True,
+        "medicine_question": med,
+        "answer": lead,
+        "points": points,
+        "glossary": _glossary(points),
+        "passages": [{k: p[k] for k in ("text", "source", "page", "score")} for p in passages[:3]],
+        "suggestions": _suggest(search_q + " " + " ".join(p["text"] for p in points), history + [q]),
+        "followed_up": is_follow,
+    }
 
 
 def ask(question: str) -> dict:

@@ -46,9 +46,13 @@ def _upload():
         return
     with st.spinner(t("rp_reading")):
         try:
-            d = api.post_file("/me/documents", f.name, f.getvalue(), f.type or "application/octet-stream",
-                              {"kind": kind, "title": title, "doc_date": doc_date.isoformat(),
-                               "shared": str(shared).lower()})
+            d = api.post_file(
+                "/me/documents",
+                f.name,
+                f.getvalue(),
+                f.type or "application/octet-stream",
+                {"kind": kind, "title": title, "doc_date": doc_date.isoformat(), "shared": str(shared).lower()},
+            )
             n_values = sum(v["document_id"] == d["id"] for v in api.get("/me/labs")["values"])
         except ApiError as e:
             st.error(str(e))
@@ -61,8 +65,10 @@ def _upload():
         if n_meds:
             st.session_state.rx_prompt = (d["id"], n_meds)
     if d["ocr_status"] == "ok":
-        st.session_state.rp_flash = ("success", t("rp_ok", title=d["title"])
-                                     + (" " + t("rp_ok_values", n=n_values) if n_values else ""))
+        st.session_state.rp_flash = (
+            "success",
+            t("rp_ok", title=d["title"]) + (" " + t("rp_ok_values", n=n_values) if n_values else ""),
+        )
     else:
         st.session_state.rp_flash = ("warning", t("rp_empty", title=d["title"]))
     # open the new document in the My documents tab
@@ -80,12 +86,20 @@ def _reminders_button(doc_id, key):
 
 
 def _doc(d: dict, labs: dict, lab_values: list[dict]):
-    pill = (f'<span class="cu-pill on">{escape(t("rp_visible"))}</span>' if d["shared"]
-            else f'<span class="cu-pill off">{escape(t("rp_only_me"))}</span>')
-    with st.expander(f"{_kind(d['kind']).split(' ', 1)[0]} {d['title']} · {d['doc_date']}",
-                     expanded=st.session_state.get("open_doc") == d["id"]):
-        st.markdown(f'<div class="cu-doc-meta">{escape(_kind(d["kind"]))} · {escape(d["filename"])} · '
-                    f'{d["size"] // 1024} KB {pill}</div>', unsafe_allow_html=True)
+    pill = (
+        f'<span class="cu-pill on">{escape(t("rp_visible"))}</span>'
+        if d["shared"]
+        else f'<span class="cu-pill off">{escape(t("rp_only_me"))}</span>'
+    )
+    with st.expander(
+        f"{_kind(d['kind']).split(' ', 1)[0]} {d['title']} · {d['doc_date']}",
+        expanded=st.session_state.get("open_doc") == d["id"],
+    ):
+        st.markdown(
+            f'<div class="cu-doc-meta">{escape(_kind(d["kind"]))} · {escape(d["filename"])} · '
+            f"{d['size'] // 1024} KB {pill}</div>",
+            unsafe_allow_html=True,
+        )
 
         left, right = st.columns([1, 1.3], gap="medium")
         with left:
@@ -110,8 +124,11 @@ def _doc(d: dict, labs: dict, lab_values: list[dict]):
             found = [v for v in lab_values if v["document_id"] == d["id"]]
             if found:
                 st.markdown(f"**{t('rp_values')}**")
-                st.markdown("  \n".join(f"- {t('lab_' + v['test'])}: **{v['value']:g} {labs[v['test']]['unit']}**"
-                                        for v in found))
+                st.markdown(
+                    "  \n".join(
+                        f"- {t('lab_' + v['test'])}: **{v['value']:g} {labs[v['test']]['unit']}**" for v in found
+                    )
+                )
 
         with st.form(f"edit_{d['id']}"):
             c1, c2 = st.columns([2, 1])
@@ -124,8 +141,9 @@ def _doc(d: dict, labs: dict, lab_values: list[dict]):
             remove = s2.form_submit_button(t("rp_delete"))
         if save:
             try:
-                api.patch(f"/me/documents/{d['id']}", {"title": title, "kind": kind_new, "ocr_text": text,
-                                                       "shared": shared})
+                api.patch(
+                    f"/me/documents/{d['id']}", {"title": title, "kind": kind_new, "ocr_text": text, "shared": shared}
+                )
                 st.session_state.open_doc = d["id"]
                 st.rerun()
             except ApiError as e:

@@ -46,11 +46,14 @@ def render():
         st.toast(msg)
 
     lv = p["level"]
-    st.markdown(f'<div class="cu-plan {lv}"><h4>{escape(t(f"lv_{lv}_t"))}</h4><p>{escape(t(f"lv_{lv}"))}</p></div>',
-                unsafe_allow_html=True)
+    st.markdown(
+        f'<div class="cu-plan {lv}"><h4>{escape(t(f"lv_{lv}_t"))}</h4><p>{escape(t(f"lv_{lv}"))}</p></div>',
+        unsafe_allow_html=True,
+    )
 
-    sugg_tab, week_tab, safe_tab = page_tabs([f"🏃 {t('fi_suggested')}", f"📅 {t('fi_week')}",
-                                              f"🛡️ {t('fi_safe')}"], "fi_tab")
+    sugg_tab, week_tab, safe_tab = page_tabs(
+        [f"🏃 {t('fi_suggested')}", f"📅 {t('fi_week')}", f"🛡️ {t('fi_safe')}"], "fi_tab"
+    )
     with sugg_tab:
         cols = st.columns(2, gap="medium")
         for k, ex in enumerate(p["exercises"]):
@@ -60,13 +63,23 @@ def render():
                 st.markdown(f'<div class="cu-ex-why">{escape(t(f"ex_{k}_why"))}</div>', unsafe_allow_html=True)
                 for n in (1, 2, 3):
                     st.markdown(f"{n}. {t(f'ex_{k}_{n}')}")
-                st.button(t("fi_did", n=ex["minutes"]), key=f"did_{ex['key']}", on_click=_log,
-                          args=(ex["key"], ex["minutes"]), width="stretch")
+                st.button(
+                    t("fi_did", n=ex["minutes"]),
+                    key=f"did_{ex['key']}",
+                    on_click=_log,
+                    args=(ex["key"], ex["minutes"]),
+                    width="stretch",
+                )
 
     with week_tab:
         pct = min(100, round(100 * p["week_minutes"] / p["week_goal"])) if p["week_goal"] else 0
-        stat_tiles([(t("fi_active"), t("fi_min", n=p["week_minutes"])), (t("fi_goal"), t("fi_min", n=p["week_goal"])),
-                    (t("fi_sessions"), len(p["log"]))])
+        stat_tiles(
+            [
+                (t("fi_active"), t("fi_min", n=p["week_minutes"])),
+                (t("fi_goal"), t("fi_min", n=p["week_goal"])),
+                (t("fi_sessions"), len(p["log"])),
+            ]
+        )
         st.markdown(f'<div class="cu-bar"><div style="width:{pct}%"></div></div>', unsafe_allow_html=True)
         st.caption(t("fi_goal_note"))
 
@@ -98,6 +111,9 @@ def render():
         with st.expander(t("fi_research")):
             st.caption(t("fi_research_note"))
             for q in p["research"]:
-                st.markdown(f'<div class="cu-quote">{escape(q["text"])}<span>📄 {escape(q["source"].removesuffix(".pdf"))}'
-                            f', page {q["page"]}</span></div>', unsafe_allow_html=True)
+                st.markdown(
+                    f'<div class="cu-quote">{escape(q["text"])}<span>📄 {escape(q["source"].removesuffix(".pdf"))}'
+                    f", page {q['page']}</span></div>",
+                    unsafe_allow_html=True,
+                )
     st.caption(f"{t('fi_disclaimer')} {date.today():%d %b %Y}")

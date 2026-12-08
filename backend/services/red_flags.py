@@ -1,4 +1,5 @@
 # simple if/else safety rules. never names a disease, only says when to contact a doctor
+from typing import Any
 
 URGENT_MSG = "Please contact your doctor today. If it feels severe, go to the nearest hospital."
 SOON_MSG = "Please contact your doctor soon and mention this."
@@ -8,7 +9,7 @@ def check(today: dict, recent: list[dict] | None = None) -> dict:
     """today = fields of the entry being saved, recent = earlier entries (oldest first)"""
     recent = recent or []
     urgent, soon = [], []
-    codes = []  # same reasons as {code, n} so the patient app can show them in any language
+    codes: list[dict[str, Any]] = []  # same reasons as {code, n} so the patient app can show them in any language
 
     blood = today.get("blood") == 1
     fever = today.get("fever") == 1
@@ -17,19 +18,25 @@ def check(today: dict, recent: list[dict] | None = None) -> dict:
 
     # urgent ones first
     if blood and fever:
-        urgent.append("Blood in stool together with fever"); codes.append({"code": "blood_fever"})
+        urgent.append("Blood in stool together with fever")
+        codes.append({"code": "blood_fever"})
     if pain >= 8:
-        urgent.append(f"Severe pain ({pain}/10)"); codes.append({"code": "severe_pain", "n": pain})
+        urgent.append(f"Severe pain ({pain}/10)")
+        codes.append({"code": "severe_pain", "n": pain})
     if stool >= 8:
-        urgent.append(f"Very frequent toilet visits ({stool} today)"); codes.append({"code": "very_frequent", "n": stool})
+        urgent.append(f"Very frequent toilet visits ({stool} today)")
+        codes.append({"code": "very_frequent", "n": stool})
 
     # contact soon
     if blood and not fever:
-        soon.append("Blood in stool reported"); codes.append({"code": "blood"})
+        soon.append("Blood in stool reported")
+        codes.append({"code": "blood"})
     if fever and not blood:
-        soon.append("Fever reported"); codes.append({"code": "fever"})
+        soon.append("Fever reported")
+        codes.append({"code": "fever"})
     if 6 <= stool < 8:
-        soon.append(f"More frequent toilet visits than usual ({stool} today)"); codes.append({"code": "frequent", "n": stool})
+        soon.append(f"More frequent toilet visits than usual ({stool} today)")
+        codes.append({"code": "frequent", "n": stool})
 
     last7 = (recent + [today])[-7:]
     blood_days = sum(1 for e in last7 if e.get("blood") == 1)
@@ -43,7 +50,8 @@ def check(today: dict, recent: list[dict] | None = None) -> dict:
         s = [e.get("stool_count") or 0 for e in last3]
         p = [e.get("pain") or 0 for e in last3]
         if s[0] < s[1] < s[2] or p[0] < p[1] < p[2]:
-            soon.append("Symptoms getting worse 3 days in a row"); codes.append({"code": "worse_3"})
+            soon.append("Symptoms getting worse 3 days in a row")
+            codes.append({"code": "worse_3"})
 
     if urgent:
         level, msg = "urgent", URGENT_MSG

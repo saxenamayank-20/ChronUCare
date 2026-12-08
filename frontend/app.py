@@ -2,6 +2,7 @@
 #   streamlit run frontend/app.py
 # not logged in -> landing / role login page. logged in -> that role's dashboard and pages only.
 import sys
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
@@ -15,16 +16,32 @@ from frontend.components.layout import back_home, inject_css, top_bar  # noqa: E
 from frontend.components.ui import disclaimer  # noqa: E402
 from frontend.services import api_client as api  # noqa: E402
 from frontend.services.api_client import ApiError  # noqa: E402
-from frontend.views import (ask, dashboard, diary, doctor_home, doctor_history, doctor_patient, doctor_upcoming,
-                            find_doctor, fitness, receptionist_history, receptionist_home, receptionist_upcoming,
-                            receptionist_visit,  # noqa: E402
-                            login, medicines, my_appointments, patient_home, reports)
+from frontend.views import (
+    ask,
+    dashboard,
+    diary,
+    doctor_history,
+    doctor_home,
+    doctor_patient,
+    doctor_upcoming,
+    find_doctor,
+    fitness,
+    login,
+    medicines,
+    my_appointments,
+    patient_home,
+    receptionist_history,
+    receptionist_home,
+    receptionist_upcoming,
+    receptionist_visit,  # noqa: E402
+    reports,
+)
 
 st.set_page_config(page_title="ChronUCare", page_icon="🩺", layout="wide", initial_sidebar_state="collapsed")
 i18n.init()
 
 # each role has its own set of pages - a patient can never route to a doctor page and vice versa
-PAGES = {
+PAGES: dict[str, dict[str, Callable[..., None]]] = {
     "patient": {
         "home": patient_home.render,
         "diary": diary.render,

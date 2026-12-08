@@ -12,8 +12,12 @@ from frontend.notes import lab_notes, symptom_notes
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
-STATUS = {"worse": ("status_worse", st.warning), "improving": ("status_improving", st.success),
-          "about the same": ("status_same", st.info), "no data": ("status_nodata", st.info)}
+STATUS = {
+    "worse": ("status_worse", st.warning),
+    "improving": ("status_improving", st.success),
+    "about the same": ("status_same", st.info),
+    "no data": ("status_nodata", st.info),
+}
 ICON = {"warn": "⚠️", "good": "✅", "info": "ℹ️"}
 CSS = """
 <style>
@@ -34,8 +38,10 @@ def _notes_box(lines: list[tuple[str, str]]):
 
 
 def _symptoms():
-    days = st.segmented_control(t("t_period"), [7, 30, 90, 180, 365], default=30, format_func=window,
-                                key="trend_days") or 30
+    days = (
+        st.segmented_control(t("t_period"), [7, 30, 90, 180, 365], default=30, format_func=window, key="trend_days")
+        or 30
+    )
     try:
         entries = api.get("/entries", days=days)
         tr = api.get("/trends")
@@ -89,7 +95,9 @@ def _reports():
             for v in sorted(values, key=lambda v: v["date"], reverse=True):
                 c1, c2 = st.columns([5, 1], vertical_alignment="center")
                 src = t("t_from_report") if v["source"] == "ocr" else t("t_typed")
-                c1.write(f"{v['date']} · {t('lab_' + v['test'])}: **{v['value']:g} {tests[v['test']]['unit']}** · {src}")
+                c1.write(
+                    f"{v['date']} · {t('lab_' + v['test'])}: **{v['value']:g} {tests[v['test']]['unit']}** · {src}"
+                )
                 if c2.button(t("t_remove"), key=f"rmlab_{v['id']}", type="tertiary"):
                     api.delete(f"/me/labs/{v['id']}")
                     st.rerun()

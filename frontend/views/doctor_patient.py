@@ -14,8 +14,12 @@ from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 from frontend.views.doctor_common import _shared
 
-KINDS = {"prescription": "💊 Prescription", "report": "🧪 Lab / test report", "scan": "🩻 Scan / imaging",
-         "other": "📄 Other"}
+KINDS = {
+    "prescription": "💊 Prescription",
+    "report": "🧪 Lab / test report",
+    "scan": "🩻 Scan / imaging",
+    "other": "📄 Other",
+}
 CSS = """
 <style>
 .cu-glance { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
@@ -39,8 +43,9 @@ def _answers_text(raw) -> str:
         x = json.loads(raw) if raw else {}
     except (TypeError, ValueError):
         return ""
-    return ", ".join(f"{k.replace('_', ' ')}: {', '.join(v) if isinstance(v, list) else v.replace('_', ' ')}"
-                     for k, v in x.items())
+    return ", ".join(
+        f"{k.replace('_', ' ')}: {', '.join(v) if isinstance(v, list) else v.replace('_', ' ')}" for k, v in x.items()
+    )
 
 
 def _days(n):
@@ -70,9 +75,13 @@ def _glance(r) -> list[tuple[str, str]]:
         a7 = (r.get("medicines") or {}).get("adherence_7", {})
         if a7.get("due"):
             missed = a7["due"] - a7["taken"]
-            out.append(("warn" if missed else "good",
-                        f"Medicines: {a7['taken']} of {a7['due']} doses taken in the last 7 days"
-                        + (f" ({missed} missed)." if missed else ".")))
+            out.append(
+                (
+                    "warn" if missed else "good",
+                    f"Medicines: {a7['taken']} of {a7['due']} doses taken in the last 7 days"
+                    + (f" ({missed} missed)." if missed else "."),
+                )
+            )
     if r.get("docs_shared"):
         out += _lab_lines(r.get("labs") or {}, skip_ok=True)
     return out
@@ -87,8 +96,12 @@ def _box(lines):
 def _summary_tab(r):
     a = r["appointment"]
     lv = r.get("last_visit")
-    follow = (f"<b>Last visit with you:</b> {lv['date']} {lv['time']}: {escape(lv['reason'] or 'no reason given')}. "
-              "Follow up on this today." if lv else "<b>First visit with you.</b>")
+    follow = (
+        f"<b>Last visit with you:</b> {lv['date']} {lv['time']}: {escape(lv['reason'] or 'no reason given')}. "
+        "Follow up on this today."
+        if lv
+        else "<b>First visit with you.</b>"
+    )
     st.markdown(f'<div class="cu-follow">{follow}</div>', unsafe_allow_html=True)
     st.write("")
     if r.get("symptoms_shared"):
@@ -118,8 +131,10 @@ def _symptoms_tab(r, appt_id):
     tw, lw = s["this_week"], s["last_week"]
     if s["trend"] == "worse":
         st.warning(f"Symptoms getting worse this week. Blood on {tw['blood_days']} of the last 7 days.")
-    st.caption(f"Diary from {s['from']} to {s['to']} ({days} days shared). This week: {tw['avg_stool']} visits/day, "
-               f"pain {tw['avg_pain']}. Last week: {lw['avg_stool']} visits/day, pain {lw['avg_pain']}.")
+    st.caption(
+        f"Diary from {s['from']} to {s['to']} ({days} days shared). This week: {tw['avg_stool']} visits/day, "
+        f"pain {tw['avg_pain']}. Last week: {lw['avg_stool']} visits/day, pain {lw['avg_pain']}."
+    )
     trend_charts(r["entries"], f"doc_{appt_id}")
     ex = s.get("extras") or {}
     if ex.get("items"):
@@ -129,8 +144,21 @@ def _symptoms_tab(r, appt_id):
         df = pd.DataFrame(r["entries"])
         if not df.empty:
             df["answers"] = df["extra"].apply(_answers_text) if "extra" in df else ""
-            df = df[["date", "raw_text", "stool_count", "pain", "blood", "fever", "urgency", "sleep_quality", "mood",
-                     "answers", "flags"]]
+            df = df[
+                [
+                    "date",
+                    "raw_text",
+                    "stool_count",
+                    "pain",
+                    "blood",
+                    "fever",
+                    "urgency",
+                    "sleep_quality",
+                    "mood",
+                    "answers",
+                    "flags",
+                ]
+            ]
             st.dataframe(df.iloc[::-1], hide_index=True, width="stretch")
 
 
@@ -154,8 +182,10 @@ def _documents(appt_id, docs):
                     st.download_button("Download original", data, d["filename"], d["mime"], key=f"ddl_{d['id']}")
             with right:
                 st.markdown("**Text read from the document**")
-                st.markdown(f'<div class="cu-ocr">{escape(d["ocr_text"] or "(no text could be read)")}</div>',
-                            unsafe_allow_html=True)
+                st.markdown(
+                    f'<div class="cu-ocr">{escape(d["ocr_text"] or "(no text could be read)")}</div>',
+                    unsafe_allow_html=True,
+                )
                 st.caption("Read automatically by OCR; check against the original.")
 
 
@@ -164,13 +194,16 @@ def _reports_tab(r, appt_id):
     regular = r.get("documents", [])
     by_id = {d["id"]: d for d in [*regular, *linked]}
     docs = list(by_id.values())
-    shared_tab, add_tab = page_tabs([f"📁 Shared documents ({len(docs)})", "📤 Add prescription scan"],
-                                    f"dr_rep_{appt_id}")
+    shared_tab, add_tab = page_tabs(
+        [f"📁 Shared documents ({len(docs)})", "📤 Add prescription scan"], f"dr_rep_{appt_id}"
+    )
     with shared_tab:
         if not r.get("docs_shared") and not linked and not docs:
             st.info("The patient did not share reports or prescriptions for this visit.")
         if r.get("docs_shared"):
-            st.caption(f"Reports & prescriptions from the last {r['appointment']['share_docs_days']} days before the visit.")
+            st.caption(
+                f"Reports & prescriptions from the last {r['appointment']['share_docs_days']} days before the visit."
+            )
         if linked:
             st.caption("Prescription added by the clinic after this appointment.")
         labs = r.get("labs") or {"values": [], "tests": {}}
@@ -198,20 +231,31 @@ def _reports_tab(r, appt_id):
             else:
                 with st.spinner("Saving prescription and reading its text…"):
                     try:
-                        doc = api.post_file(f"/doctor/appointments/{appt_id}/prescription", f.name, f.getvalue(),
-                                            f.type or "application/octet-stream", {"title": title})
+                        doc = api.post_file(
+                            f"/doctor/appointments/{appt_id}/prescription",
+                            f.name,
+                            f.getvalue(),
+                            f.type or "application/octet-stream",
+                            {"title": title},
+                        )
                         st.success("Prescription saved to the patient record.")
                         if doc.get("ocr_text"):
                             with st.expander("Text read from the prescription"):
                                 st.write(doc["ocr_text"])
                         else:
-                            st.info("Saved. No text could be read automatically — the original is available to the patient.")
+                            st.info(
+                                "Saved. No text could be read automatically — the original is available to the patient."
+                            )
                     except ApiError as e:
                         st.error(str(e))
 
 
-SLOT_NAMES = {"morning": "Morning 8:00", "afternoon": "Afternoon 14:00", "evening": "Evening 18:00",
-              "night": "Night 21:00"}
+SLOT_NAMES = {
+    "morning": "Morning 8:00",
+    "afternoon": "Afternoon 14:00",
+    "evening": "Evening 18:00",
+    "night": "Night 21:00",
+}
 
 
 def _medicines_tab(r):
@@ -228,17 +272,37 @@ def _medicines_tab(r):
     c2.metric("Doses taken, last 30 days", f"{a30['taken']} / {a30['due']}" if a30["due"] else "—")
     st.caption("From the patient's daily checklist ticks. Patient-reported.")
     st.markdown("**Medicines**")
-    st.dataframe(pd.DataFrame([{
-        "Medicine": x["name"], "Dose": x["dose"], "When": ", ".join(SLOT_NAMES[s] for s in x["slots"]),
-        "How often": "Daily" if x["frequency"] == "daily" else "Weekly",
-        "Food": {"after": "After food", "before": "Before food"}.get(x["food"], ""),
-        "From": x["start_date"], "Until": x["end_date"] or "", "Status": "Taking" if x["active"] else "Stopped",
-    } for x in m["list"]]), hide_index=True, width="stretch")
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Medicine": x["name"],
+                    "Dose": x["dose"],
+                    "When": ", ".join(SLOT_NAMES[s] for s in x["slots"]),
+                    "How often": "Daily" if x["frequency"] == "daily" else "Weekly",
+                    "Food": {"after": "After food", "before": "Before food"}.get(x["food"], ""),
+                    "From": x["start_date"],
+                    "Until": x["end_date"] or "",
+                    "Status": "Taking" if x["active"] else "Stopped",
+                }
+                for x in m["list"]
+            ]
+        ),
+        hide_index=True,
+        width="stretch",
+    )
     st.markdown("**Missed doses (last 14 days)**")
     if m["missed"]:
-        st.dataframe(pd.DataFrame([{"Date": x["date"], "Medicine": f"{x['name']} {x['dose']}".strip(),
-                                    "Time": SLOT_NAMES[x["slot"]]} for x in m["missed"]]),
-                     hide_index=True, width="stretch")
+        st.dataframe(
+            pd.DataFrame(
+                [
+                    {"Date": x["date"], "Medicine": f"{x['name']} {x['dose']}".strip(), "Time": SLOT_NAMES[x["slot"]]}
+                    for x in m["missed"]
+                ]
+            ),
+            hide_index=True,
+            width="stretch",
+        )
     else:
         st.caption("No missed doses.")
 
@@ -247,17 +311,30 @@ def _visits_tab(r):
     if not r["visits"]:
         st.caption("No other visits with you.")
         return
-    st.dataframe(pd.DataFrame([{"Date": v["date"], "Time": v["time"], "Reason": v["reason"] or "—",
-                                "When": "Upcoming" if v["date"] >= date.today().isoformat() else "Past"}
-                               for v in r["visits"]]), hide_index=True, width="stretch")
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Date": v["date"],
+                    "Time": v["time"],
+                    "Reason": v["reason"] or "—",
+                    "When": "Upcoming" if v["date"] >= date.today().isoformat() else "Past",
+                }
+                for v in r["visits"]
+            ]
+        ),
+        hide_index=True,
+        width="stretch",
+    )
 
 
 def render_patient():
     st.markdown(CSS, unsafe_allow_html=True)
     appt_id = st.session_state.get("doctor_appt")
     back = st.session_state.get("doctor_back", "appointments")
-    if st.button("← Back to " + ("upcoming appointments" if back == "appointments" else "patient history"),
-                 type="tertiary"):
+    if st.button(
+        "← Back to " + ("upcoming appointments" if back == "appointments" else "patient history"), type="tertiary"
+    ):
         go(back)
     if not appt_id:
         st.info("Pick a patient from the list first.")
@@ -269,8 +346,9 @@ def render_patient():
         return
     a = r["appointment"]
     st.header(a["patient_name"].replace(" (demo patient)", ""))
-    st.markdown(f"**Visit:** {a['date']} at {a['time']}  ·  **Reason:** {a.get('reason') or '—'}  ·  "
-                f"**Shared:** {_shared(a)}")
+    st.markdown(
+        f"**Visit:** {a['date']} at {a['time']}  ·  **Reason:** {a.get('reason') or '—'}  ·  **Shared:** {_shared(a)}"
+    )
     if not r["shared"]:
         st.info("The patient did not share their diary or reports for this visit.")
         _visits_tab(r)

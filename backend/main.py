@@ -12,8 +12,23 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from backend.db import has_login_columns, init_db, rows, one, get_conn
-from backend.services import auth, chat, diary_questions, documents, fitness, labs, medicines, extractor, red_flags, trends, doctors, booking, summary, retriever
+from backend.db import get_conn, has_login_columns, init_db, one, rows
+from backend.services import (
+    auth,
+    booking,
+    chat,
+    diary_questions,
+    doctors,
+    documents,
+    extractor,
+    fitness,
+    labs,
+    medicines,
+    red_flags,
+    retriever,
+    summary,
+    trends,
+)
 
 load_dotenv()
 app = FastAPI(title="ChronUCare API")
@@ -24,6 +39,7 @@ def startup():
     init_db()
     if not has_login_columns() or not one("SELECT id FROM patients LIMIT 1"):
         from scripts.seed_demo import main as seed  # first run (or pre-login database): fill demo data
+
         seed()
 
 
@@ -48,10 +64,10 @@ class EntryIn(BaseModel):
 
 class BookIn(BaseModel):
     slot_id: int
-    consent_share: bool = False      # share the symptom diary
-    share_symptoms_days: int = 90    # how far back (default 3 months)
-    share_docs_days: int = 0         # reports & prescriptions, 0 = don't share (default offered: 6 months)
-    reason: str = ""                 # why the patient is going
+    consent_share: bool = False  # share the symptom diary
+    share_symptoms_days: int = 90  # how far back (default 3 months)
+    share_docs_days: int = 0  # reports & prescriptions, 0 = don't share (default offered: 6 months)
+    reason: str = ""  # why the patient is going
 
 
 class SettingsIn(BaseModel):
@@ -62,13 +78,13 @@ class SettingsIn(BaseModel):
 class MedicineIn(BaseModel):
     name: str | None = None
     dose: str | None = None
-    slots: list[str] | None = None        # morning / afternoon / evening / night
-    frequency: str | None = None          # daily / weekly
+    slots: list[str] | None = None  # morning / afternoon / evening / night
+    frequency: str | None = None  # daily / weekly
     weekday: int | None = None
-    food: str | None = None               # before / after / ""
+    food: str | None = None  # before / after / ""
     start_date: str | None = None
     end_date: str | None = None
-    days: int | None = None               # course length, used if no end date
+    days: int | None = None  # course length, used if no end date
     document_id: int | None = None
     active: bool | None = None
 
@@ -163,15 +179,20 @@ def current_receptionist(s: dict = Depends(_session)) -> dict:
         raise HTTPException(403, "This is only available to receptionists.")
     r = one("SELECT id, doctor_id FROM receptionists WHERE id = ?", (s["user_id"],))
     if not r or not r["doctor_id"]:
-        raise HTTPException(403, "This receptionist account is not assigned to a doctor yet. "
-                            "Ask your clinic admin to run scripts/add_receptionist.py and assign a doctor.")
+        raise HTTPException(
+            403,
+            "This receptionist account is not assigned to a doctor yet. "
+            "Ask your clinic admin to run scripts/add_receptionist.py and assign a doctor.",
+        )
     return r
 
 
 # ---------- helpers ----------
 def _recent(patient_id: int, before_date: str, n: int = 6):
-    es = rows("SELECT * FROM entries WHERE patient_id = ? AND date < ? ORDER BY date DESC LIMIT ?",
-              (patient_id, before_date, n))
+    es = rows(
+        "SELECT * FROM entries WHERE patient_id = ? AND date < ? ORDER BY date DESC LIMIT ?",
+        (patient_id, before_date, n),
+    )
     return list(reversed(es))
 
 
@@ -215,8 +236,15 @@ def patient_register(body: PatientRegistrationIn):
     name, username, password = body.name.strip(), body.username.strip().lower(), body.password
     if len(name) < 2:
         raise HTTPException(400, "Please enter your full name.")
-    if not username or len(username) < 3 or len(username) > 40 or not username.replace("_", "").replace(".", "").replace("-", "").isalnum():
-        raise HTTPException(400, "Username must be 3–40 characters and use letters, numbers, dots, dashes or underscores.")
+    if (
+        not username
+        or len(username) < 3
+        or len(username) > 40
+        or not username.replace("_", "").replace(".", "").replace("-", "").isalnum()
+    ):
+        raise HTTPException(
+            400, "Username must be 3–40 characters and use letters, numbers, dots, dashes or underscores."
+        )
     if len(password) < 8:
         raise HTTPException(400, "Choose a password with at least 8 characters.")
     result = auth.register_patient(name, username, password, body.phone, body.email, body.area)
@@ -257,8 +285,22 @@ def save(e: EntryIn, pid: int = Depends(current_patient)):
         "stool_count=excluded.stool_count, blood=excluded.blood, pain=excluded.pain, "
         "urgency=excluded.urgency, fever=excluded.fever, sleep_quality=excluded.sleep_quality, "
         "mood=excluded.mood, notes=excluded.notes, flags=excluded.flags, extra=excluded.extra",
-        (pid, e.date, e.raw_text, e.stool_count, e.blood, e.pain, e.urgency, e.fever,
-         e.sleep_quality, e.mood, e.notes, flag["level"], extra))
+        (
+            pid,
+            e.date,
+            e.raw_text,
+            e.stool_count,
+            e.blood,
+            e.pain,
+            e.urgency,
+            e.fever,
+            e.sleep_quality,
+            e.mood,
+            e.notes,
+            flag["level"],
+            extra,
+        ),
+    )
     conn.commit()
     conn.close()
     return {"saved": True, "flags": flag}
@@ -273,9 +315,18 @@ def save_text(body: TextIn, pid: int = Depends(current_patient)):
     if "nothing" in res["unclear"]:
         return {"saved": False, "unclear": res["unclear"], "fields": res["fields"]}
     f = res["fields"]
-    entry = EntryIn(date=f["date"], raw_text=body.text, stool_count=f["stool_count"], blood=f["blood"], pain=f["pain"],
-                    urgency=f["urgency"], fever=f["fever"], sleep_quality=f["sleep_quality"], mood=f["mood"],
-                    extra=res["extra"])
+    entry = EntryIn(
+        date=f["date"],
+        raw_text=body.text,
+        stool_count=f["stool_count"],
+        blood=f["blood"],
+        pain=f["pain"],
+        urgency=f["urgency"],
+        fever=f["fever"],
+        sleep_quality=f["sleep_quality"],
+        mood=f["mood"],
+        extra=res["extra"],
+    )
     out = save(entry, pid)
     return {**out, "fields": f, "extra": res["extra"], "unclear": res["unclear"]}
 
@@ -313,10 +364,11 @@ def get_slots(doctor_id: int, pid: int = Depends(current_patient)):
 @app.post("/appointments")
 def make_appointment(body: BookIn, pid: int = Depends(current_patient)):
     try:
-        return booking.book(pid, body.slot_id, body.consent_share, body.share_symptoms_days, body.share_docs_days,
-                            body.reason)
+        return booking.book(
+            pid, body.slot_id, body.consent_share, body.share_symptoms_days, body.share_docs_days, body.reason
+        )
     except booking.SlotTaken as ex:
-        raise HTTPException(409, str(ex))
+        raise HTTPException(409, str(ex)) from ex
 
 
 @app.get("/me/appointments")
@@ -336,8 +388,10 @@ def save_settings(body: SettingsIn, pid: int = Depends(current_patient)):
     if body.default_symptoms_days not in booking.SYMPTOM_WINDOWS or body.default_docs_days not in booking.DOC_WINDOWS:
         raise HTTPException(400, "Please pick one of the listed periods.")
     conn = get_conn()
-    conn.execute("UPDATE patients SET default_symptoms_days = ?, default_docs_days = ? WHERE id = ?",
-                 (body.default_symptoms_days, body.default_docs_days, pid))
+    conn.execute(
+        "UPDATE patients SET default_symptoms_days = ?, default_docs_days = ? WHERE id = ?",
+        (body.default_symptoms_days, body.default_docs_days, pid),
+    )
     conn.commit()
     conn.close()
     return my_settings(pid)
@@ -354,7 +408,7 @@ def add_lab(body: LabIn, pid: int = Depends(current_patient)):
     try:
         labs.add_manual(pid, body.test, body.value, body.date)
     except ValueError as ex:
-        raise HTTPException(400, str(ex))
+        raise HTTPException(400, str(ex)) from ex
     return {"ok": True}
 
 
@@ -367,8 +421,7 @@ def remove_lab(value_id: int, pid: int = Depends(current_patient)):
 # ---------- medicines + daily checklist ----------
 @app.get("/me/medicines")
 def my_medicines(pid: int = Depends(current_patient)):
-    return {"medicines": medicines.list_for(pid), "slots": medicines.SLOTS,
-            "adherence": medicines.adherence(pid)}
+    return {"medicines": medicines.list_for(pid), "slots": medicines.SLOTS, "adherence": medicines.adherence(pid)}
 
 
 @app.get("/me/medicines/suggest/{doc_id}")
@@ -376,8 +429,10 @@ def suggest_medicines(doc_id: int, pid: int = Depends(current_patient)):
     d = documents.get(pid, doc_id)
     if not d:
         raise HTTPException(404, "Document not found.")
-    return {"document": {"id": d["id"], "title": d["title"], "doc_date": d["doc_date"]},
-            "suggestions": medicines.suggest(d["ocr_text"])}
+    return {
+        "document": {"id": d["id"], "title": d["title"], "doc_date": d["doc_date"]},
+        "suggestions": medicines.suggest(d["ocr_text"]),
+    }
 
 
 @app.post("/me/medicines")
@@ -385,7 +440,7 @@ def add_medicine(body: MedicineIn, pid: int = Depends(current_patient)):
     try:
         return medicines.add(pid, body.model_dump())
     except ValueError as ex:
-        raise HTTPException(400, str(ex))
+        raise HTTPException(400, str(ex)) from ex
 
 
 @app.patch("/me/medicines/{med_id}")
@@ -393,7 +448,7 @@ def edit_medicine(med_id: int, body: MedicineIn, pid: int = Depends(current_pati
     try:
         m = medicines.update(pid, med_id, body.model_dump())
     except ValueError as ex:
-        raise HTTPException(400, str(ex))
+        raise HTTPException(400, str(ex)) from ex
     if not m:
         raise HTTPException(404, "Medicine not found.")
     return m
@@ -416,25 +471,34 @@ def medicine_taken(body: TakenIn, pid: int = Depends(current_patient)):
     try:
         medicines.set_taken(pid, body.medicine_id, body.slot, body.date, body.taken)
     except ValueError as ex:
-        raise HTTPException(404, str(ex))
+        raise HTTPException(404, str(ex)) from ex
     return {"ok": True}
 
 
 @app.get("/me/medicines/calendar.ics")
 def medicine_calendar(pid: int = Depends(current_patient)):
-    return Response(medicines.calendar_ics(pid), media_type="text/calendar",
-                    headers={"Content-Disposition": "attachment; filename=chronucare_medicines.ics"})
+    return Response(
+        medicines.calendar_ics(pid),
+        media_type="text/calendar",
+        headers={"Content-Disposition": "attachment; filename=chronucare_medicines.ics"},
+    )
 
 
 # ---------- reports & prescriptions ----------
 @app.post("/me/documents")
-async def upload_document(file: UploadFile = File(...), kind: str = Form("report"), title: str = Form(""),
-                          doc_date: str = Form(""), shared: bool = Form(False), pid: int = Depends(current_patient)):
+async def upload_document(
+    file: UploadFile = File(...),
+    kind: str = Form("report"),
+    title: str = Form(""),
+    doc_date: str = Form(""),
+    shared: bool = Form(False),
+    pid: int = Depends(current_patient),
+):
     data = await file.read(documents.MAX_BYTES + 1)
     try:
         return documents.save(pid, data, file.filename, kind, title, doc_date or date.today().isoformat(), shared)
     except documents.BadFile as ex:
-        raise HTTPException(400, str(ex))
+        raise HTTPException(400, str(ex)) from ex
 
 
 @app.get("/me/documents")
@@ -512,8 +576,11 @@ def get_summary(appointment_id: int | None = None, pid: int = Depends(current_pa
 def get_pdf(appointment_id: int | None = None, pid: int = Depends(current_patient)):
     a = _own_appt(appointment_id, pid) if appointment_id else None
     pdf = summary.to_pdf(summary.build(pid, days=a["share_symptoms_days"] if a else 30), a)
-    return Response(pdf, media_type="application/pdf",
-                    headers={"Content-Disposition": "attachment; filename=chronucare_summary.pdf"})
+    return Response(
+        pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=chronucare_summary.pdf"},
+    )
 
 
 @app.post("/share/email")
@@ -529,14 +596,19 @@ def share_email(body: EmailIn, pid: int = Depends(current_patient)):
         msg = EmailMessage()
         msg["Subject"], msg["From"], msg["To"] = "ChronUCare summary", user, body.to
         msg.set_content(text)
-        msg.add_attachment(summary.to_pdf(s, a), maintype="application", subtype="pdf",
-                           filename="chronucare_summary.pdf")
+        msg.add_attachment(
+            summary.to_pdf(s, a), maintype="application", subtype="pdf", filename="chronucare_summary.pdf"
+        )
         with smtplib.SMTP_SSL(host, int(os.getenv("SMTP_PORT", "465")), timeout=10) as smtp:
             smtp.login(user, pwd)
             smtp.send_message(msg)
         return {"sent": True}
     except Exception as ex:  # never crash the demo over email
-        return {"sent": False, "mailto": mailto, "reason": f"Email failed ({type(ex).__name__}), opening your mail app instead."}
+        return {
+            "sent": False,
+            "mailto": mailto,
+            "reason": f"Email failed ({type(ex).__name__}), opening your mail app instead.",
+        }
 
 
 # ---------- doctor side ----------
@@ -568,9 +640,14 @@ def doctor_appts(did: int = Depends(current_doctor)):
     today = date.today().isoformat()
     for a in appts:
         # the last earlier visit of the same patient with this doctor - for follow-up
-        prev = [b for b in appts if b["patient_id"] == a["patient_id"] and (b["date"], b["time"]) < (a["date"], a["time"])
-                and b["date"] < today]
-        a["last_visit"] = ({"date": prev[-1]["date"], "reason": prev[-1]["reason"]} if prev else None)
+        prev = [
+            b
+            for b in appts
+            if b["patient_id"] == a["patient_id"]
+            and (b["date"], b["time"]) < (a["date"], a["time"])
+            and b["date"] < today
+        ]
+        a["last_visit"] = {"date": prev[-1]["date"], "reason": prev[-1]["reason"]} if prev else None
         a["attention"] = _attention(a["patient_id"], min(a["date"], today)) if a["consent_share"] else []
     return appts
 
@@ -601,9 +678,12 @@ def receptionist_complete_appointment(appt_id: int, rec: dict = Depends(current_
 
 
 @app.post("/receptionist/appointments/{appt_id}/prescription")
-async def receptionist_upload_prescription(appt_id: int, file: UploadFile = File(...),
-                                            title: str = Form("Prescription"),
-                                            rec: dict = Depends(current_receptionist)):
+async def receptionist_upload_prescription(
+    appt_id: int,
+    file: UploadFile = File(...),
+    title: str = Form("Prescription"),
+    rec: dict = Depends(current_receptionist),
+):
     appt = booking.get_appointment(appt_id)
     if not appt or appt["doctor_id"] != rec["doctor_id"]:
         raise HTTPException(404, "Appointment not found.")
@@ -611,13 +691,15 @@ async def receptionist_upload_prescription(appt_id: int, file: UploadFile = File
         raise HTTPException(409, "Mark the appointment completed before adding its prescription.")
     data = await file.read(documents.MAX_BYTES + 1)
     try:
-        saved = documents.save(appt["patient_id"], data, file.filename, "prescription", title,
-                               date.today().isoformat(), True)
+        saved = documents.save(
+            appt["patient_id"], data, file.filename, "prescription", title, date.today().isoformat(), True
+        )
     except documents.BadFile as ex:
-        raise HTTPException(400, str(ex))
+        raise HTTPException(400, str(ex)) from ex
     conn = get_conn()
-    conn.execute("INSERT INTO appointment_documents (appointment_id, document_id) VALUES (?, ?)",
-                 (appt_id, saved["id"]))
+    conn.execute(
+        "INSERT INTO appointment_documents (appointment_id, document_id) VALUES (?, ?)", (appt_id, saved["id"])
+    )
     conn.commit()
     conn.close()
     return saved
@@ -633,54 +715,74 @@ def doctor_appt_detail(appt_id: int, did: int = Depends(current_doctor)):
     pid = a["patient_id"]
     end = min(date.fromisoformat(a["date"]), date.today())
     visits = [v for v in booking.doctor_appointments(did) if v["patient_id"] == pid and v["id"] != a["id"]]
-    earlier = [v for v in visits if (v["date"], v["time"]) < (a["date"], a["time"]) and v["date"] < date.today().isoformat()]
-    out = {"appointment": a, "shared": bool(a["consent_share"] or a["share_docs_days"]),
-           "symptoms_shared": bool(a["consent_share"]), "docs_shared": bool(a["share_docs_days"]),
-           "window_end": end.isoformat(),
-           "visits": [{k: v[k] for k in ("id", "date", "time", "reason", "status")} for v in reversed(visits)],
-           "last_visit": {k: earlier[-1][k] for k in ("date", "time", "reason")} if earlier else None}
+    earlier = [
+        v for v in visits if (v["date"], v["time"]) < (a["date"], a["time"]) and v["date"] < date.today().isoformat()
+    ]
+    out = {
+        "appointment": a,
+        "shared": bool(a["consent_share"] or a["share_docs_days"]),
+        "symptoms_shared": bool(a["consent_share"]),
+        "docs_shared": bool(a["share_docs_days"]),
+        "window_end": end.isoformat(),
+        "visits": [{k: v[k] for k in ("id", "date", "time", "reason", "status")} for v in reversed(visits)],
+        "last_visit": {k: earlier[-1][k] for k in ("date", "time", "reason")} if earlier else None,
+    }
     if a["consent_share"]:
         days = a["share_symptoms_days"] or 90
         since = (end - timedelta(days=days - 1)).isoformat()
         out["summary"] = summary.build(pid, days=days, today=end)
-        out["entries"] = rows("SELECT * FROM entries WHERE patient_id = ? AND date BETWEEN ? AND ? ORDER BY date",
-                              (pid, since, end.isoformat()))
-        meds = [m for m in medicines.list_for(pid) if m["start_date"] <= end.isoformat()
-                and (not m["end_date"] or m["end_date"] >= since)]
-        out["medicines"] = {"list": meds, "adherence_7": medicines.adherence(pid, 7, end),
-                            "adherence_30": medicines.adherence(pid, 30, end),
-                            "missed": medicines.missed(pid, 14, end)}
+        out["entries"] = rows(
+            "SELECT * FROM entries WHERE patient_id = ? AND date BETWEEN ? AND ? ORDER BY date",
+            (pid, since, end.isoformat()),
+        )
+        meds = [
+            m
+            for m in medicines.list_for(pid)
+            if m["start_date"] <= end.isoformat() and (not m["end_date"] or m["end_date"] >= since)
+        ]
+        out["medicines"] = {
+            "list": meds,
+            "adherence_7": medicines.adherence(pid, 7, end),
+            "adherence_30": medicines.adherence(pid, 30, end),
+            "missed": medicines.missed(pid, 14, end),
+        }
     if a["share_docs_days"]:
         since = (end - timedelta(days=a["share_docs_days"] - 1)).isoformat()
-        out["documents"] = [d for d in documents.list_for(pid, shared_only=True, since=since)
-                            if d["doc_date"] <= end.isoformat()]
-        out["labs"] = {"tests": labs.meta(),
-                       "values": [v for v in labs.values(pid, since=since, shared_docs_only=True)
-                                  if v["date"] <= end.isoformat()]}
-    linked_ids = rows("SELECT d.id FROM appointment_documents ad JOIN documents d ON d.id = ad.document_id "
-                      "WHERE ad.appointment_id = ? AND d.kind = 'prescription' AND d.shared = 1 ORDER BY d.id",
-                      (appt_id,))
+        out["documents"] = [
+            d for d in documents.list_for(pid, shared_only=True, since=since) if d["doc_date"] <= end.isoformat()
+        ]
+        out["labs"] = {
+            "tests": labs.meta(),
+            "values": [v for v in labs.values(pid, since=since, shared_docs_only=True) if v["date"] <= end.isoformat()],
+        }
+    linked_ids = rows(
+        "SELECT d.id FROM appointment_documents ad JOIN documents d ON d.id = ad.document_id "
+        "WHERE ad.appointment_id = ? AND d.kind = 'prescription' AND d.shared = 1 ORDER BY d.id",
+        (appt_id,),
+    )
     out["appointment_prescriptions"] = [d for ref in linked_ids if (d := documents.get(pid, ref["id"]))]
     out["shared"] = bool(out["shared"] or out["appointment_prescriptions"])
     return out
 
 
 @app.post("/doctor/appointments/{appt_id}/prescription")
-async def doctor_upload_prescription(appt_id: int, file: UploadFile = File(...),
-                                      title: str = Form("Prescription"),
-                                      did: int = Depends(current_doctor)):
+async def doctor_upload_prescription(
+    appt_id: int, file: UploadFile = File(...), title: str = Form("Prescription"), did: int = Depends(current_doctor)
+):
     a = _appt_or_404(appt_id)
     if a["doctor_id"] != did:
         raise HTTPException(404, "Appointment not found.")
     data = await file.read(documents.MAX_BYTES + 1)
     try:
-        saved = documents.save(a["patient_id"], data, file.filename, "prescription", title,
-                               date.today().isoformat(), True)
+        saved = documents.save(
+            a["patient_id"], data, file.filename, "prescription", title, date.today().isoformat(), True
+        )
     except documents.BadFile as ex:
-        raise HTTPException(400, str(ex))
+        raise HTTPException(400, str(ex)) from ex
     conn = get_conn()
-    conn.execute("INSERT INTO appointment_documents (appointment_id, document_id) VALUES (?, ?)",
-                 (appt_id, saved["id"]))
+    conn.execute(
+        "INSERT INTO appointment_documents (appointment_id, document_id) VALUES (?, ?)", (appt_id, saved["id"])
+    )
     conn.commit()
     conn.close()
     return saved
@@ -690,9 +792,11 @@ async def doctor_upload_prescription(appt_id: int, file: UploadFile = File(...),
 def doctor_document_file(appt_id: int, doc_id: int, did: int = Depends(current_doctor)):
     # only for this doctor's appointment, only if the patient agreed to share, only documents marked shared
     a = _appt_or_404(appt_id)
-    linked = one("SELECT 1 FROM appointment_documents ad JOIN documents d ON d.id = ad.document_id "
-                 "WHERE ad.appointment_id = ? AND ad.document_id = ? AND d.kind = 'prescription' AND d.shared = 1",
-                 (appt_id, doc_id))
+    linked = one(
+        "SELECT 1 FROM appointment_documents ad JOIN documents d ON d.id = ad.document_id "
+        "WHERE ad.appointment_id = ? AND ad.document_id = ? AND d.kind = 'prescription' AND d.shared = 1",
+        (appt_id, doc_id),
+    )
     if a["doctor_id"] != did or (not a["share_docs_days"] and not linked):
         raise HTTPException(404, "Document not found.")
     d = documents.get(a["patient_id"], doc_id)
@@ -722,8 +826,9 @@ def change_password(body: ChangePasswordIn, s: dict = Depends(_session)):
     if len(body.new_password) < 8:
         raise HTTPException(400, "New password must be at least 8 characters.")
     conn = get_conn()
-    conn.execute(f"UPDATE {table} SET password_hash = ? WHERE id = ?",
-                 (auth.hash_password(body.new_password), s["user_id"]))
+    conn.execute(
+        f"UPDATE {table} SET password_hash = ? WHERE id = ?", (auth.hash_password(body.new_password), s["user_id"])
+    )
     conn.commit()
     conn.close()
     return {"ok": True}

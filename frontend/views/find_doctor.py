@@ -59,18 +59,24 @@ def _list():
         st.error(str(e))
         return
     pref = st.session_state.get("specialty_pref", "Gastroenterologist")
-    spec = st.selectbox(t("fd_specialty"), specs, index=specs.index(pref) if pref in specs else 0,
-                        format_func=lambda s: t(f"sp_{s}") if f"sp_{s}" in S else s)
+    spec = st.selectbox(
+        t("fd_specialty"),
+        specs,
+        index=specs.index(pref) if pref in specs else 0,
+        format_func=lambda s: t(f"sp_{s}") if f"sp_{s}" in S else s,
+    )
     st.session_state.specialty_pref = spec
     docs = api.get("/doctors", specialty=spec)
     st.caption(t("fd_demo"))
     for d in docs:
         with st.container(border=True):
             c1, c2 = st.columns([4, 1], vertical_alignment="center")
-            distance = (t("fd_km", km=d["distance_km"], fee=d["fee"]) if d["distance_km"] is not None
-                        else t("fd_no_distance", fee=d["fee"]))
-            c1.markdown(f"**{d['name']}**  \n{d['clinic']}, {d['area']}  \n"
-                        + distance)
+            distance = (
+                t("fd_km", km=d["distance_km"], fee=d["fee"])
+                if d["distance_km"] is not None
+                else t("fd_no_distance", fee=d["fee"])
+            )
+            c1.markdown(f"**{d['name']}**  \n{d['clinic']}, {d['area']}  \n" + distance)
             if c2.button(t("fd_choose"), key=f"doc_{d['id']}", width="stretch"):
                 st.session_state.chosen_doctor = d
                 st.rerun()
@@ -82,8 +88,11 @@ def _booking(doc):
         st.session_state.chosen_doctor = None
         st.rerun()
     st.subheader(t("fd_book_with", name=doc["name"]))
-    distance = (t("fd_km", km=doc["distance_km"], fee=doc["fee"]) if doc["distance_km"] is not None
-                else t("fd_no_distance", fee=doc["fee"]))
+    distance = (
+        t("fd_km", km=doc["distance_km"], fee=doc["fee"])
+        if doc["distance_km"] is not None
+        else t("fd_no_distance", fee=doc["fee"])
+    )
     st.caption(f"{doc['clinic']}, {doc['area']} · " + distance)
     st.write(t("fd_step"))
     try:
@@ -96,7 +105,7 @@ def _booking(doc):
         st.info(t("fd_no_slots"))
         return
 
-    by_day = {}
+    by_day: dict[str, list[dict]] = {}
     for s in slots:
         by_day.setdefault(s["date"], []).append(s)
     first, last = date.fromisoformat(min(by_day)), date.today() + timedelta(days=29)
@@ -118,22 +127,35 @@ def _booking(doc):
         share_sym = st.checkbox(t("fd_share_sym"), value=True)
         c1, c2 = st.columns(2)
         sym_opts, doc_opts = settings["symptom_windows"], settings["doc_windows"]
-        sym_days = c1.selectbox(t("fd_sym_period"), sym_opts, format_func=window, disabled=not share_sym,
-                                index=sym_opts.index(settings["default_symptoms_days"]))
-        docs_days = c2.selectbox(t("fd_docs_period"), doc_opts, format_func=window,
-                                 index=doc_opts.index(settings["default_docs_days"]))
+        sym_days = c1.selectbox(
+            t("fd_sym_period"),
+            sym_opts,
+            format_func=window,
+            disabled=not share_sym,
+            index=sym_opts.index(settings["default_symptoms_days"]),
+        )
+        docs_days = c2.selectbox(
+            t("fd_docs_period"), doc_opts, format_func=window, index=doc_opts.index(settings["default_docs_days"])
+        )
         st.caption(t("fd_share_note"))
 
-    if st.button(t("fd_book"), type="primary", disabled=slot is None):
+    if st.button(t("fd_book"), type="primary", disabled=slot is None) and slot is not None:
         # the doctor reads English, so a picked reason is stored in English; typed reasons are kept as written
         reason = reason_text.strip() or (S[picked][0] if picked else "")
         if not reason:
             st.warning(t("fd_reason_needed"))
             return
         try:
-            st.session_state.booked = api.post("/appointments", {
-                "slot_id": slot["id"], "consent_share": share_sym, "share_symptoms_days": sym_days,
-                "share_docs_days": docs_days, "reason": reason})
+            st.session_state.booked = api.post(
+                "/appointments",
+                {
+                    "slot_id": slot["id"],
+                    "consent_share": share_sym,
+                    "share_symptoms_days": sym_days,
+                    "share_docs_days": docs_days,
+                    "reason": reason,
+                },
+            )
             st.session_state.chosen_doctor = None
             st.rerun()
         except ApiError as e:

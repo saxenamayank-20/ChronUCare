@@ -50,9 +50,23 @@ def test_due_on():
 
 
 def test_calendar_has_daily_alarm(monkeypatch):
-    monkeypatch.setattr(medicines, "list_for", lambda pid, active_only=False: [
-        {"id": 7, "name": "Mesalamine", "dose": "1.2 g", "slots": ["morning", "night"], "frequency": "daily",
-         "weekday": 0, "food": "after", "start_date": "2026-11-22", "end_date": None}])
+    monkeypatch.setattr(
+        medicines,
+        "list_for",
+        lambda pid, active_only=False: [
+            {
+                "id": 7,
+                "name": "Mesalamine",
+                "dose": "1.2 g",
+                "slots": ["morning", "night"],
+                "frequency": "daily",
+                "weekday": 0,
+                "food": "after",
+                "start_date": "2026-11-22",
+                "end_date": None,
+            }
+        ],
+    )
     ics = medicines.calendar_ics(1)
     assert ics.count("BEGIN:VEVENT") == 2 and "RRULE:FREQ=DAILY" in ics and "BEGIN:VALARM" in ics
     assert "DTSTART:20261122T080000" in ics and "DTSTART:20261122T210000" in ics

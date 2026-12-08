@@ -8,8 +8,12 @@ from frontend.i18n import t
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
-STATUS = {"worse": "status_worse", "improving": "status_improving", "about the same": "status_same",
-          "no data": "status_nodata"}
+STATUS = {
+    "worse": "status_worse",
+    "improving": "status_improving",
+    "about the same": "status_same",
+    "no data": "status_nodata",
+}
 
 
 def render(user):
@@ -19,8 +23,11 @@ def render(user):
     trend, upcoming, n_docs, doses = None, [], 0, []
     try:
         trend = api.get("/trends")
-        upcoming = [a for a in api.get("/me/appointments", history_days=0)
-                    if a["date"] >= date.today().isoformat() and a["status"] != "completed"]
+        upcoming = [
+            a
+            for a in api.get("/me/appointments", history_days=0)
+            if a["date"] >= date.today().isoformat() and a["status"] != "completed"
+        ]
         n_docs = len(api.get("/me/documents"))
         doses = api.get("/me/medicines/checklist")
     except ApiError as e:
@@ -40,17 +47,41 @@ def render(user):
     meds_badge = (t("badge_meds_due", n=left) if left else t("badge_meds_done")) if doses else None
 
     nxt = upcoming[0] if upcoming else None
-    card_grid([
-        {"key": "diary", "icon": "📝", "title": t("c_diary"), "desc": t("c_diary_d")},
-        {"key": "trends", "icon": "📈", "title": t("c_trends"), "desc": t("c_trends_d"),
-         "badge": t("badge_worse") if trend and trend["status"] == "worse" else None, "badge_warn": True},
-        {"key": "find_doctor", "icon": "🏥", "title": t("c_doctor"), "desc": t("c_doctor_d")},
-        {"key": "appointments", "icon": "📅", "title": t("c_appts"), "desc": t("c_appts_d"),
-         "badge": t("badge_next", when=f"{nxt['date']} {nxt['time']}") if nxt else None},
-        {"key": "reports", "icon": "🧾", "title": t("c_reports"), "desc": t("c_reports_d"),
-         "badge": t("badge_saved", n=n_docs) if n_docs else None},
-        {"key": "medicines", "icon": "💊", "title": t("c_meds"), "desc": t("c_meds_d"),
-         "badge": meds_badge, "badge_warn": bool(due)},
-        {"key": "fitness", "icon": "🧘", "title": t("c_fitness"), "desc": t("c_fitness_d")},
-    ])
+    card_grid(
+        [
+            {"key": "diary", "icon": "📝", "title": t("c_diary"), "desc": t("c_diary_d")},
+            {
+                "key": "trends",
+                "icon": "📈",
+                "title": t("c_trends"),
+                "desc": t("c_trends_d"),
+                "badge": t("badge_worse") if trend and trend["status"] == "worse" else None,
+                "badge_warn": True,
+            },
+            {"key": "find_doctor", "icon": "🏥", "title": t("c_doctor"), "desc": t("c_doctor_d")},
+            {
+                "key": "appointments",
+                "icon": "📅",
+                "title": t("c_appts"),
+                "desc": t("c_appts_d"),
+                "badge": t("badge_next", when=f"{nxt['date']} {nxt['time']}") if nxt else None,
+            },
+            {
+                "key": "reports",
+                "icon": "🧾",
+                "title": t("c_reports"),
+                "desc": t("c_reports_d"),
+                "badge": t("badge_saved", n=n_docs) if n_docs else None,
+            },
+            {
+                "key": "medicines",
+                "icon": "💊",
+                "title": t("c_meds"),
+                "desc": t("c_meds_d"),
+                "badge": meds_badge,
+                "badge_warn": bool(due),
+            },
+            {"key": "fitness", "icon": "🧘", "title": t("c_fitness"), "desc": t("c_fitness_d")},
+        ]
+    )
     footer(t("disclaimer"))

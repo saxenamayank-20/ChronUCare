@@ -13,7 +13,10 @@ def _window(entries, start, end):
 
 def compute(entries: list[dict], today: date | None = None) -> dict:
     today = today or date.today()
-    d = lambda n: (today - timedelta(days=n)).isoformat()
+
+    def d(n):
+        return (today - timedelta(days=n)).isoformat()
+
     this_wk = _window(entries, d(6), d(0))
     last_wk = _window(entries, d(13), d(7))
 
@@ -26,8 +29,11 @@ def compute(entries: list[dict], today: date | None = None) -> dict:
         }
 
     a, b = stats(this_wk), stats(last_wk)
-    worse = (a["avg_stool"] - b["avg_stool"] >= 1) or (a["avg_pain"] - b["avg_pain"] >= 1.5) \
+    worse = (
+        (a["avg_stool"] - b["avg_stool"] >= 1)
+        or (a["avg_pain"] - b["avg_pain"] >= 1.5)
         or (a["blood_days"] > b["blood_days"])
+    )
     better = (b["avg_stool"] - a["avg_stool"] >= 1) or (b["avg_pain"] - a["avg_pain"] >= 1.5)
 
     if not this_wk:

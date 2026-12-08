@@ -61,7 +61,8 @@ h1, h2, h3 { color: var(--ink); letter-spacing: -0.01em; }
 [class*="st-key-card_"] { position: relative; background: var(--card); border: 1px solid var(--line);
   border-radius: var(--radius); box-shadow: var(--shadow); padding: 26px 22px 22px; min-height: 214px;
   transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; justify-content: center; }
-[class*="st-key-card_"]:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); border-color: var(--accent); }
+[class*="st-key-card_"]:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover);
+  border-color: var(--accent); }
 /* Streamlit gives the button's container an inline width, so inset alone isn't enough - force full size */
 [class*="st-key-card_"] [class*="st-key-go_"] { position: absolute !important; inset: 0 !important; z-index: 3;
   margin: 0; width: 100%% !important; max-width: none !important; height: 100%% !important; }
@@ -84,7 +85,8 @@ h1, h2, h3 { color: var(--ink); letter-spacing: -0.01em; }
 .cu-stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 16px 18px; box-shadow: var(--shadow); }
 .cu-stat .k { font-size: 12.5px; color: var(--muted); font-weight: 500; }
-.cu-stat .v { font-size: 26px; font-weight: 700; color: var(--ink); margin-top: 2px; font-variant-numeric: tabular-nums; }
+.cu-stat .v { font-size: 26px; font-weight: 700; color: var(--ink); margin-top: 2px;
+  font-variant-numeric: tabular-nums; }
 
 /* ---- login ---- */
 .st-key-login_box { background: var(--card); border: 1px solid var(--line); border-radius: 18px;
@@ -106,7 +108,8 @@ h1, h2, h3 { color: var(--ink); letter-spacing: -0.01em; }
 [data-testid="stVerticalBlockBorderWrapper"] { border-radius: var(--radius) !important; background: var(--card); }
 
 /* ---- text read from documents (OCR) ---- */
-.cu-ocr { white-space: pre-wrap; font-size: 14px; line-height: 1.55; background: var(--bg); border: 1px solid var(--line);
+.cu-ocr { white-space: pre-wrap; font-size: 14px; line-height: 1.55; background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 10px; padding: 12px 14px; max-height: 320px; overflow-y: auto; color: var(--ink); }
 
 /* ---- footer pills ---- */
@@ -137,8 +140,10 @@ def go(page: str):
 
 
 def logo_html(subtitle="IBD care: diary, doctors & research"):
-    return (f'<div class="cu-logo"><div class="cu-logo-mark">🩺</div>'
-            f'<div class="cu-logo-text">ChronUCare<small>{escape(subtitle)}</small></div></div>')
+    return (
+        f'<div class="cu-logo"><div class="cu-logo-mark">🩺</div>'
+        f'<div class="cu-logo-text">ChronUCare<small>{escape(subtitle)}</small></div></div>'
+    )
 
 
 @st.dialog("🔑 " + "Change password")
@@ -165,8 +170,11 @@ def top_bar(user: dict, on_logout):
     c1, c2, c3, c4, c5 = st.columns([3, 2.2, 1.3, 0.9, 1], vertical_alignment="center")
     c1.markdown(logo_html(), unsafe_allow_html=True)
     role_label = t({"doctor": "role_doctor", "receptionist": "role_receptionist"}.get(user["role"], "role_patient"))
-    c2.markdown(f'<div class="cu-user"><span class="cu-role">{escape(role_label)}</span>'
-                f'<span class="cu-chip">{escape(user["username"])}</span></div>', unsafe_allow_html=True)
+    c2.markdown(
+        f'<div class="cu-user"><span class="cu-role">{escape(role_label)}</span>'
+        f'<span class="cu-chip">{escape(user["username"])}</span></div>',
+        unsafe_allow_html=True,
+    )
     i18n.picker(c3)
     if c4.button("🔑", key="open_cp", help=t("change_password"), width="stretch"):
         _change_password_dialog()
@@ -176,8 +184,7 @@ def top_bar(user: dict, on_logout):
 
 
 def hero(title: str, subtitle: str):
-    st.markdown(f'<div class="cu-hero"><h1>{escape(title)}</h1><p>{escape(subtitle)}</p></div>',
-                unsafe_allow_html=True)
+    st.markdown(f'<div class="cu-hero"><h1>{escape(title)}</h1><p>{escape(subtitle)}</p></div>', unsafe_allow_html=True)
 
 
 def strip(html: str):
@@ -190,20 +197,27 @@ def _card(c: dict):
         if c.get("badge"):
             cls = "cu-badge warn" if c.get("badge_warn") else "cu-badge"
             badge = f'<div><span class="{cls}">{escape(c["badge"])}</span></div>'
-        st.markdown(f'<div class="cu-card"><div class="cu-icon">{c["icon"]}</div>'
-                    f'<div class="cu-title">{escape(c["title"])}</div>'
-                    f'<div class="cu-desc">{escape(c["desc"])}</div>{badge}</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="cu-card"><div class="cu-icon">{c["icon"]}</div>'
+            f'<div class="cu-title">{escape(c["title"])}</div>'
+            f'<div class="cu-desc">{escape(c["desc"])}</div>{badge}</div>',
+            unsafe_allow_html=True,
+        )
         # on_click runs before the redraw, so one click = one run (no extra st.rerun round trip)
-        st.button(f"Open {c['title']}", key=f"go_{c['key']}",
-                  on_click=c.get("on_click", _open), args=(c.get("arg", c["key"]),))
+        st.button(
+            f"Open {c['title']}",
+            key=f"go_{c['key']}",
+            on_click=c.get("on_click", _open),
+            args=(c.get("arg", c["key"]),),
+        )
 
 
 def card_grid(cards: list[dict]):
     # two per row; an odd last card sits centred, like the reference design
     for i in range(0, len(cards), 2):
-        pair = cards[i:i + 2]
+        pair = cards[i : i + 2]
         if len(pair) == 2:
-            for col, c in zip(st.columns(2, gap="small"), pair):
+            for col, c in zip(st.columns(2, gap="small"), pair, strict=False):
                 with col:
                     _card(c)
         else:
@@ -212,10 +226,12 @@ def card_grid(cards: list[dict]):
                 _card(pair[0])
 
 
-def stat_tiles(items: list[tuple[str, str]]):
-    for col, (k, v) in zip(st.columns(len(items), gap="small"), items):
-        col.markdown(f'<div class="cu-stat"><div class="k">{escape(k)}</div>'
-                     f'<div class="v">{escape(str(v))}</div></div>', unsafe_allow_html=True)
+def stat_tiles(items: list[tuple[str, str | int]]):
+    for col, (k, v) in zip(st.columns(len(items), gap="small"), items, strict=False):
+        col.markdown(
+            f'<div class="cu-stat"><div class="k">{escape(k)}</div><div class="v">{escape(str(v))}</div></div>',
+            unsafe_allow_html=True,
+        )
 
 
 def back_home():

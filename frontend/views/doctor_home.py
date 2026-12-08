@@ -15,40 +15,70 @@ def render(user):
     except ApiError as e:
         st.error(str(e))
         return
-    hero(f"Good to see you, {me['name'].replace(' (Demo)', '')}.",
-         f"{me['specialty']} · {me['clinic']}, {me['area']}")
+    hero(f"Good to see you, {me['name'].replace(' (Demo)', '')}.", f"{me['specialty']} · {me['clinic']}, {me['area']}")
 
-    st.info(f"🪪 **Your Doctor ID is {me['id']}** — share this number with your receptionist. "
-            f"They need it along with their username and password to log in to the clinic queue.", icon=None)
+    st.info(
+        f"🪪 **Your Doctor ID is {me['id']}** — share this number with your receptionist. "
+        f"They need it along with their username and password to log in to the clinic queue.",
+        icon=None,
+    )
 
     today = date.today().isoformat()
     upcoming = [a for a in appts if a["date"] >= today and a["status"] != "completed"]
     shared = [a for a in upcoming if a["consent_share"]]
-    stat_tiles([
-        ("Appointments today", sum(a["date"] == today and a["status"] != "completed" for a in appts)),
-        ("Upcoming", len(upcoming)),
-        ("Diaries shared with you", len(shared)),
-    ])
+    stat_tiles(
+        [
+            ("Appointments today", sum(a["date"] == today and a["status"] != "completed" for a in appts)),
+            ("Upcoming", len(upcoming)),
+            ("Diaries shared with you", len(shared)),
+        ]
+    )
     st.write("")
 
     nxt = upcoming[0] if upcoming else None
     attention = sum(bool(a["attention"]) for a in upcoming)
-    seen = len({a["patient_id"] for a in appts if a["status"] == "completed" or
-                (a["date"] < today and a["date"] >= (date.today() - timedelta(days=365)).isoformat())})
-    card_grid([
-        {"key": "appointments", "icon": "🗓️", "title": "Upcoming appointments",
-         "desc": "Your schedule as a table: reason, last visit with you, and who needs attention. Click a patient "
-                 "for their full file.",
-         "badge": f"Next: {nxt['date']} {nxt['time']} · {nxt['patient_name'].split(' (')[0]}" if nxt else None},
-        {"key": "history", "icon": "🗂️", "title": "Patient history",
-         "desc": "Everyone you've seen in the last year, with their last visit and reason.",
-         "badge": f"{seen} patients" if seen else None},
-        {"key": "ask", "icon": "📚", "title": "Research Library",
-         "desc": "Ask about IBD and get answers taken word for word from the research papers and guidelines, with "
-                 "the source and page."},
-    ])
+    seen = len(
+        {
+            a["patient_id"]
+            for a in appts
+            if a["status"] == "completed"
+            or (a["date"] < today and a["date"] >= (date.today() - timedelta(days=365)).isoformat())
+        }
+    )
+    card_grid(
+        [
+            {
+                "key": "appointments",
+                "icon": "🗓️",
+                "title": "Upcoming appointments",
+                "desc": "Your schedule as a table: reason, last visit with you, and who needs attention. "
+                "Click a patient "
+                "for their full file.",
+                "badge": f"Next: {nxt['date']} {nxt['time']} · {nxt['patient_name'].split(' (')[0]}" if nxt else None,
+            },
+            {
+                "key": "history",
+                "icon": "🗂️",
+                "title": "Patient history",
+                "desc": "Everyone you've seen in the last year, with their last visit and reason.",
+                "badge": f"{seen} patients" if seen else None,
+            },
+            {
+                "key": "ask",
+                "icon": "📚",
+                "title": "Research Library",
+                "desc": "Ask about IBD and get answers taken word for word from the research papers and "
+                "guidelines, with "
+                "the source and page.",
+            },
+        ]
+    )
     if attention:
-        st.warning(f"⚠️ {attention} upcoming patient{'s' if attention != 1 else ''} may need attention "
-                   "(worse symptoms, blood, fever or an urgent warning in their diary).")
-    footer("Patient-reported data, not a clinical record. You only see diaries that patients "
-           "explicitly shared for an appointment with you.")
+        st.warning(
+            f"⚠️ {attention} upcoming patient{'s' if attention != 1 else ''} may need attention "
+            "(worse symptoms, blood, fever or an urgent warning in their diary)."
+        )
+    footer(
+        "Patient-reported data, not a clinical record. You only see diaries that patients "
+        "explicitly shared for an appointment with you."
+    )

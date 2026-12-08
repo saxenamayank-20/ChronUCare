@@ -1,0 +1,65 @@
+[project]
+name = "chronucare"
+version = "0.1.0"
+description = "Symptom diary, doctor booking and record sharing for people living with IBD"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.165.0",
+    "uvicorn>=0.54.0",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.34",
+    "requests>=2.34.2",
+    "streamlit>=1.67.0",
+    "pandas>=3.1.1",
+    "plotly>=7.1.0",
+    "pdfplumber>=0.11.11",
+    # the search index (backend/data/index/tfidf.pkl) is a pickled scikit-learn object:
+    # keep this pinned and rebuild the index if you change it
+    "scikit-learn==1.9.1",
+    "reportlab>=5.1.0",
+    "rapidocr-onnxruntime>=1.4.4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "httpx>=0.28.1",
+    "ruff",
+    "mypy",
+    "types-requests",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["backend/data"]
+
+[tool.ruff.lint]
+# pyflakes + pycodestyle errors, import sorting, common bug patterns, modern syntax
+select = ["F", "E", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's way of declaring dependencies and form fields
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File", "fastapi.Form", "fastapi.Header"]
+
+[tool.ruff.lint.per-file-ignores]
+# scripts and tests add the project root to sys.path before importing it
+"scripts/*" = ["E402"]
+"tests/*" = ["E402"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["backend", "frontend", "scripts"]
+ignore_missing_imports = true
+check_untyped_defs = true
+warn_unused_ignores = true
+explicit_package_bases = true

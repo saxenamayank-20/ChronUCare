@@ -9,12 +9,30 @@ from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
 ROLES = {
-    "patient": {"title": "l_p_title", "icon": "🌿", "sub": "l_p_sub", "hint": "l_hint_p",
-                "other": "doctor", "other_label": "l_to_doctor"},
-    "doctor": {"title": "l_d_title", "icon": "🩺", "sub": "l_d_sub", "hint": "l_hint_d",
-               "other": "patient", "other_label": "l_to_patient"},
-    "receptionist": {"title": "l_r_title", "icon": "🗂️", "sub": "l_r_sub", "hint": "l_hint_r",
-                     "other": "doctor", "other_label": "l_to_doctor"},
+    "patient": {
+        "title": "l_p_title",
+        "icon": "🌿",
+        "sub": "l_p_sub",
+        "hint": "l_hint_p",
+        "other": "doctor",
+        "other_label": "l_to_doctor",
+    },
+    "doctor": {
+        "title": "l_d_title",
+        "icon": "🩺",
+        "sub": "l_d_sub",
+        "hint": "l_hint_d",
+        "other": "patient",
+        "other_label": "l_to_patient",
+    },
+    "receptionist": {
+        "title": "l_r_title",
+        "icon": "🗂️",
+        "sub": "l_r_sub",
+        "hint": "l_hint_r",
+        "other": "doctor",
+        "other_label": "l_to_doctor",
+    },
 }
 
 
@@ -40,12 +58,13 @@ def landing():
         _set_role(picked.removeprefix("role_"))
     _top(show_logo=True)
     hero(t("l_welcome"), t("l_who"))
-    card_grid([
-        {"key": "role_patient", "icon": "🌿", "title": t("l_patient"), "desc": t("l_patient_d")},
-        {"key": "role_doctor", "icon": "🩺", "title": t("l_doctor"), "desc": t("l_doctor_d")},
-        {"key": "role_receptionist", "icon": "🗂️", "title": t("l_receptionist"),
-         "desc": t("l_receptionist_d")},
-    ])
+    card_grid(
+        [
+            {"key": "role_patient", "icon": "🌿", "title": t("l_patient"), "desc": t("l_patient_d")},
+            {"key": "role_doctor", "icon": "🩺", "title": t("l_doctor"), "desc": t("l_doctor_d")},
+            {"key": "role_receptionist", "icon": "🗂️", "title": t("l_receptionist"), "desc": t("l_receptionist_d")},
+        ]
+    )
 
 
 def login_page(role: str):
@@ -55,8 +74,11 @@ def login_page(role: str):
     with mid:
         st.markdown(f'<div style="text-align:center;margin:18px 0 18px">{logo_html()}</div>', unsafe_allow_html=True)
         with st.container(key="login_box"):
-            st.markdown(f'<div class="cu-login-head"><div class="cu-icon">{cfg["icon"]}</div>'
-                        f'<h2>{t(cfg["title"])}</h2><p>{t(cfg["sub"])}</p></div>', unsafe_allow_html=True)
+            st.markdown(
+                f'<div class="cu-login-head"><div class="cu-icon">{cfg["icon"]}</div>'
+                f"<h2>{t(cfg['title'])}</h2><p>{t(cfg['sub'])}</p></div>",
+                unsafe_allow_html=True,
+            )
             if msg := st.session_state.pop("flash", None):
                 st.info(msg)
             with st.form(f"login_{role}"):
@@ -64,12 +86,11 @@ def login_page(role: str):
                 password = st.text_input(t("l_pass"), type="password")
                 doctor_id = None
                 if role == "receptionist":
-                    doctor_id = st.number_input(t("l_doctor_id"), min_value=1, step=1, value=None,
-                                                placeholder="e.g. 1")
+                    doctor_id = st.number_input(t("l_doctor_id"), min_value=1, step=1, value=None, placeholder="e.g. 1")
                 submitted = st.form_submit_button(t("l_signin"), type="primary", width="stretch")
             if submitted:
                 try:
-                    body = {"username": username, "password": password}
+                    body: dict[str, str | int] = {"username": username, "password": password}
                     if role == "receptionist":
                         if not doctor_id:
                             st.error(t("l_doctor_id") + " is required.")
@@ -98,9 +119,17 @@ def login_page(role: str):
                         create = st.form_submit_button(t("l_signup_submit"), type="primary", width="stretch")
                     if create:
                         try:
-                            r = api.post("/auth/patient/register", {"name": name, "username": username,
-                                                                      "password": password, "phone": phone,
-                                                                      "email": email, "area": area})
+                            r = api.post(
+                                "/auth/patient/register",
+                                {
+                                    "name": name,
+                                    "username": username,
+                                    "password": password,
+                                    "phone": phone,
+                                    "email": email,
+                                    "area": area,
+                                },
+                            )
                             lang = i18n.lang()
                             st.session_state.clear()
                             st.session_state.lang = lang

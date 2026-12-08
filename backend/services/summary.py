@@ -6,11 +6,10 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
 from reportlab.pdfgen import canvas
 
-from backend.db import rows, one
+from backend.db import one, rows
 from backend.services import diary_questions, trends
 
-DISCLAIMER = ("Patient-reported data from ChronUCare, not a clinical record. "
-              "ChronUCare does not diagnose.")
+DISCLAIMER = "Patient-reported data from ChronUCare, not a clinical record. ChronUCare does not diagnose."
 
 
 def _days(n: int) -> str:
@@ -36,8 +35,7 @@ def build(patient_id: int, days: int = 30, today: date | None = None) -> dict:
     today = today or date.today()
     start = (today - timedelta(days=days - 1)).isoformat()
     p = one("SELECT name FROM patients WHERE id = ?", (patient_id,))
-    es = rows("SELECT * FROM entries WHERE patient_id = ? AND date >= ? ORDER BY date",
-              (patient_id, start))
+    es = rows("SELECT * FROM entries WHERE patient_id = ? AND date >= ? ORDER BY date", (patient_id, start))
 
     def avg(k):
         v = [e[k] for e in es if e[k] is not None]
@@ -49,13 +47,19 @@ def build(patient_id: int, days: int = 30, today: date | None = None) -> dict:
 
     s = {
         "patient": p["name"] if p else "Patient",
-        "from": start, "to": today.isoformat(), "days_logged": len(es),
-        "avg_stool": avg("stool_count"), "avg_pain": avg("pain"),
+        "from": start,
+        "to": today.isoformat(),
+        "days_logged": len(es),
+        "avg_stool": avg("stool_count"),
+        "avg_pain": avg("pain"),
         "blood_days": sum(1 for e in es if e["blood"] == 1),
         "fever_days": sum(1 for e in es if e["fever"] == 1),
-        "worst_days": [{"date": e["date"], "stool": e["stool_count"], "pain": e["pain"],
-                        "blood": e["blood"]} for e in worst],
-        "trend": tr["status"], "this_week": tr["this_week"], "last_week": tr["last_week"],
+        "worst_days": [
+            {"date": e["date"], "stool": e["stool_count"], "pain": e["pain"], "blood": e["blood"]} for e in worst
+        ],
+        "trend": tr["status"],
+        "this_week": tr["this_week"],
+        "last_week": tr["last_week"],
         "flag_days": len(flagged),
         "extras": diary_questions.counts(es),
     }

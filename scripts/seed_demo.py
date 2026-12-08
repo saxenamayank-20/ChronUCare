@@ -64,13 +64,20 @@ def fake_entries(today, flare=True, seed=7):
             pain = min(2 + step // 2 + random.randint(0, 1), 7)
             blood = 1 if step in (4, 6, 7) else 0
             fever = 0
-        out.append({
-            "date": d.isoformat(), "stool_count": stool, "pain": pain, "blood": blood,
-            "fever": fever, "urgency": 1 if stool >= 5 else 0,
-            "sleep_quality": 7 if back >= 8 else 4, "mood": 7 if back >= 8 else 4,
-            "raw_text": "(demo data)",
-            "flags": "ok" if (back >= 8 and not blood) else ("soon" if blood or stool >= 6 else "ok"),
-        })
+        out.append(
+            {
+                "date": d.isoformat(),
+                "stool_count": stool,
+                "pain": pain,
+                "blood": blood,
+                "fever": fever,
+                "urgency": 1 if stool >= 5 else 0,
+                "sleep_quality": 7 if back >= 8 else 4,
+                "mood": 7 if back >= 8 else 4,
+                "raw_text": "(demo data)",
+                "flags": "ok" if (back >= 8 and not blood) else ("soon" if blood or stool >= 6 else "ok"),
+            }
+        )
     return out
 
 
@@ -78,9 +85,11 @@ def add_past_visits(conn, today):
     for pid, ago, doc, time, reason in PAST_VISITS:
         d = (today - timedelta(days=ago)).isoformat()
         cur = conn.execute("INSERT INTO slots (doctor_id, date, time, booked) VALUES (?, ?, ?, 1)", (doc, d, time))
-        conn.execute("INSERT INTO appointments (patient_id, doctor_id, slot_id, consent_share, status, "
-                     "share_symptoms_days, share_docs_days, reason) VALUES (?, ?, ?, 1, 'completed', 90, 180, ?)",
-                     (pid, doc, cur.lastrowid, reason))
+        conn.execute(
+            "INSERT INTO appointments (patient_id, doctor_id, slot_id, consent_share, status, "
+            "share_symptoms_days, share_docs_days, reason) VALUES (?, ?, ?, 1, 'completed', 90, 180, ?)",
+            (pid, doc, cur.lastrowid, reason),
+        )
 
 
 def main():
@@ -91,27 +100,34 @@ def main():
     today = date.today()
     conn = get_conn()
     for i, (name, phone, email, area, lat, lon, username, flare) in enumerate(PATIENTS, start=1):
-        conn.execute("INSERT INTO patients (id, name, phone, email, area, lat, lon, username, password_hash) "
-                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                     (i, name, phone, email, area, lat, lon, username, hash_password(PATIENT_PASSWORD)))
+        conn.execute(
+            "INSERT INTO patients (id, name, phone, email, area, lat, lon, username, password_hash) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (i, name, phone, email, area, lat, lon, username, hash_password(PATIENT_PASSWORD)),
+        )
         for e in fake_entries(today, flare, seed=7 + i):
             conn.execute(
                 "INSERT INTO entries (patient_id, date, raw_text, stool_count, blood, pain, urgency, fever, "
                 "sleep_quality, mood, notes, flags, source, confirmed) "
                 "VALUES (:pid, :date, :raw_text, :stool_count, :blood, :pain, :urgency, :fever, "
-                ":sleep_quality, :mood, '', :flags, 'demo', 1)", {**e, "pid": i})
+                ":sleep_quality, :mood, '', :flags, 'demo', 1)",
+                {**e, "pid": i},
+            )
     for doc in DOCTORS:
         name, spec, clinic, area, lat, lon, fee = doc
-        cur = conn.execute(
+        conn.execute(
             "INSERT INTO doctors (name, specialty, clinic, area, lat, lon, phone, fee, username, password_hash) "
             "VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?)",
-            (name, spec, clinic, area, lat, lon, fee, doctor_username(name), hash_password(DOCTOR_PASSWORD)))
+            (name, spec, clinic, area, lat, lon, fee, doctor_username(name), hash_password(DOCTOR_PASSWORD)),
+        )
         # future slots are created on demand for the next month (backend/services/doctors.py)
     add_past_visits(conn, today)
     conn.commit()
     conn.close()
-    print(f"Demo data ready: {len(PATIENTS)} patients, 30 days of entries each, "
-          f"{len(DOCTORS)} doctors in {CITY}, past visits for the appointment history.")
+    print(
+        f"Demo data ready: {len(PATIENTS)} patients, 30 days of entries each, "
+        f"{len(DOCTORS)} doctors in {CITY}, past visits for the appointment history."
+    )
     print(f"Patient logins: {', '.join(p[6] for p in PATIENTS)}  (password: {PATIENT_PASSWORD})")
     print(f"Doctor logins: {', '.join(doctor_username(d[0]) for d in DOCTORS)}  (password: {DOCTOR_PASSWORD})")
 

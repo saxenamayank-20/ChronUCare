@@ -19,24 +19,43 @@ YES_NO = [("yes", "yes"), ("no", "no")]
 DOCTOR_QUESTIONS = [
     ("night", "q_night", YES_NO, False),
     ("mucus", "q_mucus", YES_NO, False),
-    ("stool_form", "q_stool_form", [("hard", "o_hard"), ("normal", "o_normal"), ("soft", "o_soft"),
-                                    ("watery", "o_watery")], False),
+    (
+        "stool_form",
+        "q_stool_form",
+        [("hard", "o_hard"), ("normal", "o_normal"), ("soft", "o_soft"), ("watery", "o_watery")],
+        False,
+    ),
     ("appetite", "q_appetite", [("normal", "o_app_normal"), ("less", "o_less"), ("very_poor", "o_very_poor")], False),
     ("nausea", "q_nausea", YES_NO, False),
     ("tired", "q_tired", YES_NO, False),
     ("missed_dose", "q_missed_dose", YES_NO + [("no_medicine", "o_no_medicine")], False),
     ("painkiller", "q_painkiller", YES_NO, False),
     ("outside_food", "q_outside_food", YES_NO, False),
-    ("other_symptoms", "q_other", [("joints", "o_joints"), ("mouth_ulcers", "o_mouth_ulcers"), ("eyes", "o_eyes"),
-                                   ("skin", "o_skin")], True),
+    (
+        "other_symptoms",
+        "q_other",
+        [("joints", "o_joints"), ("mouth_ulcers", "o_mouth_ulcers"), ("eyes", "o_eyes"), ("skin", "o_skin")],
+        True,
+    ),
 ]
 
 # word scales shown to the patient; the 0-10 number underneath keeps the doctor's charts working
 # (upper bound of the band, value saved, label key)
 SCALES = {
-    "pain": [(0, 0, "sv_none"), (3, 3, "sv_mild"), (6, 5, "sv_moderate"), (8, 8, "sv_severe"),
-             (10, 10, "sv_unbearable")],
-    "sleep_quality": [(2, 1, "sv_vpoor"), (4, 3, "sv_poor"), (6, 5, "sv_okay"), (8, 8, "sv_good"), (10, 10, "sv_vgood")],
+    "pain": [
+        (0, 0, "sv_none"),
+        (3, 3, "sv_mild"),
+        (6, 5, "sv_moderate"),
+        (8, 8, "sv_severe"),
+        (10, 10, "sv_unbearable"),
+    ],
+    "sleep_quality": [
+        (2, 1, "sv_vpoor"),
+        (4, 3, "sv_poor"),
+        (6, 5, "sv_okay"),
+        (8, 8, "sv_good"),
+        (10, 10, "sv_vgood"),
+    ],
     "mood": [(2, 1, "sv_vlow"), (4, 3, "sv_low"), (6, 5, "sv_okay"), (8, 8, "sv_good"), (10, 10, "sv_vgood")],
 }
 
@@ -51,12 +70,20 @@ def level(key, v):
 
 def _scale(key, label, v, start):
     labels = {val: t(lab) for _, val, lab in SCALES[key]}
-    return st.select_slider(t(label), list(labels), value=_band(key, start)[1], format_func=labels.get,
-                            key=f"{key}_{v}")
+    return st.select_slider(
+        t(label), list(labels), value=_band(key, start)[1], format_func=labels.get, key=f"{key}_{v}"
+    )
 
 
-FIELD_LABELS = [("stool_count", "f_stool"), ("pain", "f_pain"), ("blood", "f_blood"), ("fever", "f_fever"),
-                ("urgency", "f_urgency"), ("sleep_quality", "f_sleep"), ("mood", "f_mood")]
+FIELD_LABELS = [
+    ("stool_count", "f_stool"),
+    ("pain", "f_pain"),
+    ("blood", "f_blood"),
+    ("fever", "f_fever"),
+    ("urgency", "f_urgency"),
+    ("sleep_quality", "f_sleep"),
+    ("mood", "f_mood"),
+]
 
 
 def _flags(flags, key):
@@ -72,22 +99,34 @@ def _doctor_questions(v, start=None) -> dict:
     with st.container(border=True):
         st.markdown(f"**🩺 {t('dq_title')}**")
         st.caption(t("dq_sub"))
-        answers = {}
+        answers: dict[str, str | list[str]] = {}
         cols = st.columns(2, gap="large")
         for n, (key, q, opts, multi) in enumerate(DOCTOR_QUESTIONS):
             labels = {val: t(lab) for val, lab in opts}
             with cols[n % 2] if not multi else st.container():
                 if multi:
-                    picked = st.pills(t(q), list(labels), format_func=labels.get, selection_mode="multi",
-                                      default=[x for x in start.get(key, []) if x in labels], key=f"dq_{key}_{v}")
+                    picked = st.pills(
+                        t(q),
+                        list(labels),
+                        format_func=labels.__getitem__,
+                        selection_mode="multi",
+                        default=[x for x in start.get(key, []) if x in labels],
+                        key=f"dq_{key}_{v}",
+                    )
                     if picked:
                         answers[key] = picked
                 else:
                     keys = list(labels)
-                    picked = st.radio(t(q), keys, format_func=labels.get, horizontal=True, key=f"dq_{key}_{v}",
-                                      index=keys.index(start[key]) if start.get(key) in keys else None)
-                    if picked:
-                        answers[key] = picked
+                    choice = st.radio(
+                        t(q),
+                        keys,
+                        format_func=labels.__getitem__,
+                        horizontal=True,
+                        key=f"dq_{key}_{v}",
+                        index=keys.index(start[key]) if start.get(key) in keys else None,
+                    )
+                    if choice:
+                        answers[key] = choice
         return answers
 
 
@@ -95,8 +134,12 @@ def _form(f: dict, v: str, raw_text: str = "", extra_start: dict | None = None):
     """the boxes, always labelled in the patient's language. f = values to start with (None = empty)"""
     c1, c2, c3 = st.columns(3, gap="medium")
     with c1:
-        d = st.date_input(t("f_date"), value=date.fromisoformat(f["date"]) if f.get("date") else date.today(),
-                          max_value=date.today(), key=f"date_{v}")
+        d = st.date_input(
+            t("f_date"),
+            value=date.fromisoformat(f["date"]) if f.get("date") else date.today(),
+            max_value=date.today(),
+            key=f"date_{v}",
+        )
         stool = st.number_input(t("f_stool"), 0, 30, value=f.get("stool_count") or 0, key=f"stool_{v}")
         pain = _scale("pain", "f_pain", v, f.get("pain") or 0)
     with c2:
@@ -110,9 +153,19 @@ def _form(f: dict, v: str, raw_text: str = "", extra_start: dict | None = None):
     extra = _doctor_questions(v, extra_start)
     notes = st.text_input(t("f_notes"), key=f"notes_{v}")
     if st.button(t("d_save"), type="primary", key=f"save_{v}"):
-        entry = {"date": d.isoformat(), "raw_text": raw_text, "stool_count": int(stool), "blood": int(blood),
-                 "pain": int(pain), "urgency": int(urgency), "fever": int(fever), "sleep_quality": int(sleep),
-                 "mood": int(mood), "notes": notes, "extra": extra}
+        entry = {
+            "date": d.isoformat(),
+            "raw_text": raw_text,
+            "stool_count": int(stool),
+            "blood": int(blood),
+            "pain": int(pain),
+            "urgency": int(urgency),
+            "fever": int(fever),
+            "sleep_quality": int(sleep),
+            "mood": int(mood),
+            "notes": notes,
+            "extra": extra,
+        }
         try:
             return api.post("/entry/save", entry)["flags"]
         except ApiError as e:
@@ -176,8 +229,10 @@ def _write():
         else:
             f = r["fields"]
             st.success(t("d_saved_as"))
-            st.markdown("  \n".join(f"- {t(lab).split(' (')[0]}: **{_shown(k, f[k])}**" for k, lab in FIELD_LABELS)
-                        + f"  \n- {t('f_date')}: **{f['date']}**")
+            st.markdown(
+                "  \n".join(f"- {t(lab).split(' (')[0]}: **{_shown(k, f[k])}**" for k, lab in FIELD_LABELS)
+                + f"  \n- {t('f_date')}: **{f['date']}**"
+            )
             if r.get("extra"):
                 st.markdown(f"**🩺 {t('dq_title')}:** {_answers_text(r['extra'])}")
             for code in r.get("unclear", []):
@@ -191,8 +246,7 @@ def _write():
         st.caption(t("d_check"))
         for code in p["unclear"]:
             st.info(t("u_" + code))
-        flags = _form(p["fields"], f"w{st.session_state.get('write_v', 0)}", raw_text=text,
-                      extra_start=p.get("extra"))
+        flags = _form(p["fields"], f"w{st.session_state.get('write_v', 0)}", raw_text=text, extra_start=p.get("extra"))
         if flags:
             st.session_state.preview_flags = flags
         if st.session_state.get("preview_flags"):
@@ -231,25 +285,37 @@ def _answers_text(raw) -> str:
     return " · ".join(parts)
 
 
-FILTERS = {"blood": "h_f_blood", "fever": "h_f_fever", "pain": "h_f_pain", "urgency": "h_f_urgency",
-           "warning": "h_f_warning"}
+FILTERS = {
+    "blood": "h_f_blood",
+    "fever": "h_f_fever",
+    "pain": "h_f_pain",
+    "urgency": "h_f_urgency",
+    "warning": "h_f_warning",
+}
 
 
 def _history():
     c1, c2 = st.columns([2, 3])
-    choice = c1.selectbox(t("h_period"), [7, 30, 90, 180, 365, 0], index=2,
-                          format_func=lambda d: t("h_custom") if d == 0 else window(d), key="h_period")
+    choice = c1.selectbox(
+        t("h_period"),
+        [7, 30, 90, 180, 365, 0],
+        index=2,
+        format_func=lambda d: t("h_custom") if d == 0 else window(d),
+        key="h_period",
+    )
     if choice == 0:
-        rng = c2.date_input(t("h_dates"), value=(date.today() - timedelta(days=29), date.today()),
-                            max_value=date.today(), key="h_range")
+        rng = c2.date_input(
+            t("h_dates"), value=(date.today() - timedelta(days=29), date.today()), max_value=date.today(), key="h_range"
+        )
         if isinstance(rng, (tuple, list)) and len(rng) == 2:
             start, end = rng
         else:  # only the first date picked so far
             start = end = rng[0] if rng else date.today()
     else:
         start, end = date.today() - timedelta(days=choice - 1), date.today()
-    only = st.pills(t("h_only"), list(FILTERS), format_func=lambda k: t(FILTERS[k]), selection_mode="multi",
-                    key="h_only")
+    only = st.pills(
+        t("h_only"), list(FILTERS), format_func=lambda k: t(FILTERS[k]), selection_mode="multi", key="h_only"
+    )
     search = st.text_input(t("h_search"), key="h_search").strip().lower()
 
     try:
@@ -259,9 +325,13 @@ def _history():
         st.error(str(e))
         return
     es = [e for e in es if start.isoformat() <= e["date"] <= end.isoformat()]
-    rules = {"blood": lambda e: e["blood"] == 1, "fever": lambda e: e["fever"] == 1,
-             "pain": lambda e: (e["pain"] or 0) >= 5, "urgency": lambda e: e["urgency"] == 1,
-             "warning": lambda e: e["flags"] in ("soon", "urgent")}
+    rules = {
+        "blood": lambda e: e["blood"] == 1,
+        "fever": lambda e: e["fever"] == 1,
+        "pain": lambda e: (e["pain"] or 0) >= 5,
+        "urgency": lambda e: e["urgency"] == 1,
+        "warning": lambda e: e["flags"] in ("soon", "urgent"),
+    }
     for f in only or []:
         es = [e for e in es if rules[f](e)]
     if search:
@@ -271,15 +341,30 @@ def _history():
         st.info(t("h_none"))
         return
     st.caption(t("h_count", n=len(es)))
-    tick = lambda v: "✔" if v == 1 else ""
+
+    def tick(v):
+        return "✔" if v == 1 else ""
+
     warn = {"soon": t("h_w_soon"), "urgent": t("h_w_urgent")}
-    df = pd.DataFrame([{
-        t("h_c_date"): e["date"], t("h_c_stool"): e["stool_count"], t("h_c_pain"): level("pain", e["pain"]),
-        t("h_c_blood"): tick(e["blood"]), t("h_c_fever"): tick(e["fever"]), t("h_c_urgency"): tick(e["urgency"]),
-        t("h_c_sleep"): level("sleep_quality", e["sleep_quality"]), t("h_c_mood"): level("mood", e["mood"]), t("h_c_warning"): warn.get(e["flags"], ""),
-        t("h_c_written"): " ".join(x for x in (e["raw_text"], e["notes"]) if x and x != "(demo data)"),
-        t("h_c_answers"): _answers_text(e.get("extra")),
-    } for e in reversed(es)])
+    df = pd.DataFrame(
+        [
+            {
+                t("h_c_date"): e["date"],
+                t("h_c_stool"): e["stool_count"],
+                t("h_c_pain"): level("pain", e["pain"]),
+                t("h_c_blood"): tick(e["blood"]),
+                t("h_c_fever"): tick(e["fever"]),
+                t("h_c_urgency"): tick(e["urgency"]),
+                t("h_c_sleep"): level("sleep_quality", e["sleep_quality"]),
+                t("h_c_mood"): level("mood", e["mood"]),
+                t("h_c_warning"): warn.get(e["flags"], ""),
+                t("h_c_written"): " ".join(x for x in (e["raw_text"], e["notes"]) if x and x != "(demo data)"),
+                t("h_c_answers"): _answers_text(e.get("extra")),
+            }
+            for e in reversed(es)
+        ]
+    )
     st.dataframe(df, hide_index=True, width="stretch")
-    st.download_button(t("h_download"), df.to_csv(index=False).encode("utf-8-sig"),
-                       f"chronucare_diary_{start}_{end}.csv", "text/csv")
+    st.download_button(
+        t("h_download"), df.to_csv(index=False).encode("utf-8-sig"), f"chronucare_diary_{start}_{end}.csv", "text/csv"
+    )

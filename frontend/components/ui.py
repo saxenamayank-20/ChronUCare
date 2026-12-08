@@ -5,8 +5,10 @@ import streamlit as st
 
 from frontend.i18n import t
 
-DISCLAIMER = ("ChronUCare helps you track and talk to your doctor. It does not diagnose. "
-              "In an emergency, go to the nearest hospital.")
+DISCLAIMER = (
+    "ChronUCare helps you track and talk to your doctor. It does not diagnose. "
+    "In an emergency, go to the nearest hospital."
+)
 
 
 def disclaimer():
@@ -56,10 +58,18 @@ def trend_charts(entries: list[dict], key: str = ""):
     fig.add_trace(go.Scatter(x=df["date"], y=df["stool_count"], name=t("ch_stool"), mode="lines+markers"))
     fig.add_trace(go.Scatter(x=df["date"], y=df["pain"], name=t("ch_pain"), mode="lines+markers"))
     blood = df[df["blood"] == 1]
-    fig.add_trace(go.Scatter(x=blood["date"], y=blood["stool_count"], name=t("ch_blood"), mode="markers",
-                             marker=dict(size=14, symbol="x", color="#C0392B")))
-    fig.update_layout(height=340, margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=1.15),
-                      yaxis_title=t("ch_y"))
+    fig.add_trace(
+        go.Scatter(
+            x=blood["date"],
+            y=blood["stool_count"],
+            name=t("ch_blood"),
+            mode="markers",
+            marker=dict(size=14, symbol="x", color="#C0392B"),
+        )
+    )
+    fig.update_layout(
+        height=340, margin=dict(l=10, r=10, t=30, b=10), legend=dict(orientation="h", y=1.15), yaxis_title=t("ch_y")
+    )
     st.plotly_chart(fig, width="stretch", key=f"trend_{key}")
 
 
@@ -72,13 +82,27 @@ def lab_chart(values: list[dict], meta: dict, title: str, key: str):
     fig = go.Figure()
     fig.add_hrect(y0=lo, y1=hi, fillcolor="#0F766E", opacity=0.08, line_width=0)
     colors = ["#C2410C" if (v > hi or v < lo) else "#0F766E" for v in df["value"]]
-    fig.add_trace(go.Scatter(x=df["date"], y=df["value"], mode="lines+markers+text", text=df["value"],
-                             textposition="top center", marker=dict(size=10, color=colors),
-                             line=dict(color="#94A3B8"), name=title, showlegend=False))
+    fig.add_trace(
+        go.Scatter(
+            x=df["date"],
+            y=df["value"],
+            mode="lines+markers+text",
+            text=df["value"],
+            textposition="top center",
+            marker=dict(size=10, color=colors),
+            line=dict(color="#94A3B8"),
+            name=title,
+            showlegend=False,
+        )
+    )
     first, last = df["date"].min(), df["date"].max()
     pad = max((last - first) * 0.1, pd.Timedelta(days=15))  # one value alone still gets a readable axis
-    fig.update_layout(title=dict(text=f"{title} ({meta['unit']})", font=dict(size=14)), height=240,
-                      margin=dict(l=10, r=10, t=40, b=10), yaxis=dict(range=[0, top]),
-                      xaxis=dict(type="date", tickformat="%d %b %Y", range=[first - pad, last + pad], nticks=5))
+    fig.update_layout(
+        title=dict(text=f"{title} ({meta['unit']})", font=dict(size=14)),
+        height=240,
+        margin=dict(l=10, r=10, t=40, b=10),
+        yaxis=dict(range=[0, top]),
+        xaxis=dict(type="date", tickformat="%d %b %Y", range=[first - pad, last + pad], nticks=5),
+    )
     st.plotly_chart(fig, width="stretch", key=f"lab_{key}")
     st.caption(t("t_usual", low=lo, high=hi, unit=meta["unit"]))

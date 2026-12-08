@@ -21,7 +21,7 @@ OVERLAP = 50
 def chunk(words, source, page):
     step = CHUNK_WORDS - OVERLAP
     for i in range(0, max(len(words), 1), step):
-        piece = words[i:i + CHUNK_WORDS]
+        piece = words[i : i + CHUNK_WORDS]
         if len(piece) >= 30:  # skip tiny leftovers
             yield {"text": " ".join(piece), "source": source, "page": page}
 
@@ -47,7 +47,7 @@ def page_text(pg) -> str:
 
 
 def read_kb():
-    chunks = []
+    chunks: list[dict] = []
     for f in sorted(KB.iterdir()):
         before = len(chunks)
         if any(k in f.name.lower() for k in SKIP):
@@ -75,8 +75,9 @@ def main():
         print("No usable files in backend/data/kb. Add PDFs or .txt files and run again.")
         sys.exit(1)
     # max_df drops words that appear almost everywhere (like "patients"), so they don't drown real matches
-    vec = TfidfVectorizer(stop_words="english", sublinear_tf=True, max_df=0.5,
-                          token_pattern=r"(?u)\b[a-zA-Z][a-zA-Z]+\b")
+    vec = TfidfVectorizer(
+        stop_words="english", sublinear_tf=True, max_df=0.5, token_pattern=r"(?u)\b[a-zA-Z][a-zA-Z]+\b"
+    )
     matrix = vec.fit_transform([c["text"] for c in chunks])
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with open(OUT, "wb") as f:

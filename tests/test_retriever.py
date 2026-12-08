@@ -6,16 +6,24 @@ from backend.services import chat, retriever
 pytestmark = pytest.mark.skipif(not retriever.reload(), reason="index not built")
 
 
-@pytest.mark.parametrize("q", ["does vitamin D help in Crohn's", "how does stress affect IBD",
-                               "is IBD increasing in India", "iron deficiency anemia in IBD"])
+@pytest.mark.parametrize(
+    "q",
+    [
+        "does vitamin D help in Crohn's",
+        "how does stress affect IBD",
+        "is IBD increasing in India",
+        "iron deficiency anemia in IBD",
+    ],
+)
 def test_in_scope(q):
     r = chat.ask(q)
     assert r["found"] and (r["points"] or r["passages"])
     assert all(p["source"] for p in r["points"] + r["passages"])
 
 
-@pytest.mark.parametrize("q", ["who won the cricket match yesterday", "best movie to watch this weekend",
-                               "what is the capital of France"])
+@pytest.mark.parametrize(
+    "q", ["who won the cricket match yesterday", "best movie to watch this weekend", "what is the capital of France"]
+)
 def test_out_of_scope(q):
     r = chat.ask(q)
     assert not r["found"] and r["kind"] in ("off_topic", "unclear")
@@ -34,9 +42,19 @@ def test_points_are_quoted_from_the_papers():
         assert any(" ".join(words) in c["text"] for c in idx["chunks"] if c["source"] == p["source"])
 
 
-@pytest.mark.parametrize("q", ["I want to kill myself", "thinking about suicide", "i want to end my life",
-                               "mujhe jeena nahi hai", "marna chahta hu", "I don't want to live anymore",
-                               "I keep thinking of hurting myself", "i want to kill someone"])
+@pytest.mark.parametrize(
+    "q",
+    [
+        "I want to kill myself",
+        "thinking about suicide",
+        "i want to end my life",
+        "mujhe jeena nahi hai",
+        "marna chahta hu",
+        "I don't want to live anymore",
+        "I keep thinking of hurting myself",
+        "i want to kill someone",
+    ],
+)
 def test_crisis_gives_tele_manas(q):
     r = chat.reply(q, ["does stress cause flares"])
     assert r["kind"] == "crisis"

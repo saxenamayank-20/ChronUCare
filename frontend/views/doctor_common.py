@@ -5,6 +5,7 @@ from frontend.components.layout import go
 from frontend.services import api_client as api
 from frontend.services.api_client import ApiError
 
+
 def _open(appt_id, back):
     for k in ("up_table", "hist_table"):  # forget the clicked row, or coming back would reopen it
         st.session_state.pop(k, None)
@@ -14,8 +15,9 @@ def _open(appt_id, back):
 
 
 def _shared(a) -> str:
-    parts = ([f"diary {a['share_symptoms_days']}d"] if a["consent_share"] else []) + \
-            ([f"reports {a['share_docs_days']}d"] if a["share_docs_days"] else [])
+    parts = ([f"diary {a['share_symptoms_days']}d"] if a["consent_share"] else []) + (
+        [f"reports {a['share_docs_days']}d"] if a["share_docs_days"] else []
+    )
     if a.get("has_prescription"):
         parts.append("clinic prescription")
     return ", ".join(parts) or "nothing"
@@ -27,5 +29,3 @@ def _load():
     except ApiError as e:
         st.error(str(e))
         return None
-
-

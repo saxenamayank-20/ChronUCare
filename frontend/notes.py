@@ -18,8 +18,14 @@ def symptom_notes(entries: list[dict], period_days: int, today: date | None = No
     if not entries:
         return []
     out = []
-    wk = lambda a, b: [e for e in entries if (today - timedelta(days=b)).isoformat() <= e["date"]
-                       <= (today - timedelta(days=a)).isoformat()]
+
+    def wk(a, b):
+        return [
+            e
+            for e in entries
+            if (today - timedelta(days=b)).isoformat() <= e["date"] <= (today - timedelta(days=a)).isoformat()
+        ]
+
     this_wk, last_wk = wk(0, 6), wk(7, 13)
 
     # toilet visits: this week vs last week, and the busiest day
@@ -41,8 +47,9 @@ def symptom_notes(entries: list[dict], period_days: int, today: date | None = No
         out.append(("warn" if b > a else "good", "n_pain_up" if b > a else "n_pain_down", {"a": a, "b": b}))
     worst = max(entries, key=lambda e: e["pain"] or 0)
     if (worst["pain"] or 0) >= 5:
-        out.append(("warn" if worst["pain"] >= 7 else "info", "n_pain_max",
-                    {"n": worst["pain"], "date": _fmt(worst["date"])}))
+        out.append(
+            ("warn" if worst["pain"] >= 7 else "info", "n_pain_max", {"n": worst["pain"], "date": _fmt(worst["date"])})
+        )
 
     # blood, fever, urgency
     blood = sum(e["blood"] == 1 for e in entries)
@@ -77,8 +84,14 @@ def lab_notes(values: list[dict], tests: dict) -> list[tuple]:
         if not vs:
             continue
         last = vs[-1]
-        base = {"test_key": key, "v": _num(last["value"]), "unit": meta["unit"], "date": _fmt(last["date"]),
-                "low": _num(meta["low"]), "high": _num(meta["high"])}
+        base = {
+            "test_key": key,
+            "v": _num(last["value"]),
+            "unit": meta["unit"],
+            "date": _fmt(last["date"]),
+            "low": _num(meta["low"]),
+            "high": _num(meta["high"]),
+        }
         if last["value"] > meta["high"]:
             level, k = "warn", "l_high"
         elif last["value"] < meta["low"]:
@@ -88,8 +101,10 @@ def lab_notes(values: list[dict], tests: dict) -> list[tuple]:
         change = None
         if len(vs) > 1 and vs[-2]["value"] != last["value"]:
             prev = vs[-2]
-            change = ("l_up" if last["value"] > prev["value"] else "l_down",
-                      {"p": _num(prev["value"]), "pdate": _fmt(prev["date"])})
+            change = (
+                "l_up" if last["value"] > prev["value"] else "l_down",
+                {"p": _num(prev["value"]), "pdate": _fmt(prev["date"])},
+            )
         out.append((level, k, base, change))
     return out
 

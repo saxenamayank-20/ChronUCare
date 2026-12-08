@@ -50,14 +50,22 @@ def render():
         else:
             with st.spinner("Saving prescription and reading its text…"):
                 try:
-                    doc = api.post_file(f"/receptionist/appointments/{appt_id}/prescription", f.name, f.getvalue(),
-                                        f.type or "application/octet-stream", {"title": title})
+                    doc = api.post_file(
+                        f"/receptionist/appointments/{appt_id}/prescription",
+                        f.name,
+                        f.getvalue(),
+                        f.type or "application/octet-stream",
+                        {"title": title},
+                    )
                     st.success("Prescription saved to the patient record and attached to this appointment.")
                     if doc.get("ocr_text"):
                         with st.expander("Text read from the prescription"):
                             st.write(doc["ocr_text"])
                     else:
-                        st.info("The file is saved, but no text could be read automatically. The original is available to the patient and doctor.")
+                        st.info(
+                            "The file is saved, but no text could be read automatically. "
+                            "The original is available to the patient and doctor."
+                        )
                 except ApiError as e:
                     st.error(str(e))
 

@@ -1,4 +1,5 @@
 """Provision a receptionist login from the clinic side; receptionists cannot self-register."""
+
 import getpass
 import sys
 from pathlib import Path
@@ -39,7 +40,8 @@ def main():
     try:
         conn.execute(
             "INSERT INTO receptionists (name, username, password_hash, doctor_id) VALUES (?, ?, ?, ?)",
-            (name, username, hash_password(password), doctor_id))
+            (name, username, hash_password(password), doctor_id),
+        )
         conn.commit()
     except Exception as ex:
         conn.close()
