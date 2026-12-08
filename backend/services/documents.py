@@ -93,26 +93,29 @@ def save(
     storage.get_store().put(storage.key_for(patient_id, stored), data, mime)
 
     # the name the browser sent is kept only for showing/downloading, trimmed to just the file name
-    conn = get_conn()
-    doc_id = conn.insert(
-        "INSERT INTO documents (patient_id, kind, title, doc_date, filename, stored_name, mime, size, ocr_text, "
-        "ocr_status, shared) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            patient_id,
-            kind,
-            title.strip() or KINDS[kind],
-            doc_date,
-            Path(filename or "file").name[:120],
-            stored,
-            mime,
-            len(data),
-            text,
-            status,
-            1 if shared else 0,
-        ),
-    )
-    conn.commit()
-    conn.close()
+    try:
+        with get_conn() as conn:
+            doc_id = conn.insert(
+                "INSERT INTO documents (patient_id, kind, title, doc_date, filename, stored_name, mime, size, "
+                "ocr_text, ocr_status, shared) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    patient_id,
+                    kind,
+                    title.strip() or KINDS[kind],
+                    doc_date,
+                    Path(filename or "file").name[:120],
+                    stored,
+                    mime,
+                    len(data),
+                    text,
+                    status,
+                    1 if shared else 0,
+                ),
+            )
+            conn.commit()
+    except Exception:
+        storage.get_store().delete(storage.key_for(patient_id, stored))  # no row -> don't leave the file behind
+        raise
     if kind in ("report", "other") and text:
         labs.save_from_document(patient_id, doc_id, text, doc_date)  # lab values for My Trends
     saved = get(patient_id, doc_id)

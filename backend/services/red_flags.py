@@ -1,4 +1,5 @@
 # simple if/else safety rules. never names a disease, only says when to contact a doctor
+from datetime import date, timedelta
 from typing import Any
 
 # the two messages the patient sees, depending on how bad it is
@@ -40,15 +41,20 @@ def check(today: dict, recent: list[dict] | None = None) -> dict:
         soon.append(f"More frequent toilet visits than usual ({stool} today)")
         codes.append({"code": "frequent", "n": stool})
 
-    # blood on 3 or more of the last 7 logged entries (today included)
-    last7 = (recent + [today])[-7:]
+    # earlier entries by calendar day, so "last 7 days" really means the last 7 days, not the last 7 entries
+    day = _day(today) or date.today()
+    by_day = {d: e for e in recent if (d := _day(e)) and d < day}
+
+    # blood on 3 or more of the last 7 days (today included)
+    last7 = [by_day[d] for d in sorted(by_day) if (day - d).days < 7] + [today]
     blood_days = sum(1 for e in last7 if e.get("blood") == 1)
     if blood_days >= 3:
-        soon.append(f"Blood reported on {blood_days} of the last {len(last7)} days")
-        codes.append({"code": "blood_days", "n": blood_days, "of": len(last7)})
+        soon.append(f"Blood reported on {blood_days} of the last 7 days")
+        codes.append({"code": "blood_days", "n": blood_days, "of": 7})
 
-    # getting worse 3 days in a row
-    last3 = (recent + [today])[-3:]
+    # getting worse 3 days in a row - only if the two days before today were both logged
+    before = [by_day.get(day - timedelta(days=2)), by_day.get(day - timedelta(days=1))]
+    last3 = [e for e in before if e] + [today]
     if len(last3) == 3:
         s = [e.get("stool_count") or 0 for e in last3]
         p = [e.get("pain") or 0 for e in last3]
@@ -66,3 +72,10 @@ def check(today: dict, recent: list[dict] | None = None) -> dict:
         level, msg = "ok", "Logged. Nothing worrying in today's entry."
 
     return {"level": level, "message": msg, "reasons": urgent + soon, "codes": codes}
+
+
+def _day(e: dict) -> date | None:
+    try:
+        return date.fromisoformat(str(e.get("date")))
+    except ValueError:
+        return None

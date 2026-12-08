@@ -42,6 +42,7 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["ui: clicks through the real Streamlit app (slower)"]
 
 [tool.ruff]
 line-length = 120

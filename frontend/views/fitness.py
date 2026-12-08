@@ -100,7 +100,7 @@ def render():
 
         if p["log"]:
             # the log stores the english name for suggested exercises, so map it back to the translated one
-            names = {e["name"]: t("ex_" + e["key"]) for e in p["exercises"]}
+            names = {name: t("ex_" + key) for name, key in p["exercise_keys"].items()}
             for a in p["log"]:
                 c1, c2 = st.columns([5, 1], vertical_alignment="center")
                 c1.write(f"{a['date']} · {names.get(a['activity'], a['activity'])} · {t('fi_min', n=a['minutes'])}")

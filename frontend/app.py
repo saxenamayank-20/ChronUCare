@@ -124,11 +124,16 @@ helpbot.render(user["role"])
 if user["role"] == "patient":
     medicine_reminders()
 # home gets the user, every other page gets a back button and finds what it needs itself
-if page == "home":
-    pages["home"](user)
-else:
-    back_home()
-    pages[page]()
+try:
+    if page == "home":
+        pages["home"](user)
+    else:
+        back_home()
+        pages[page]()
+except ApiError as e:
+    # the pages handle the errors they expect themselves - this catches any call they didn't wrap
+    st.error(f"{i18n.t('page_error')} ({e})")
+if page != "home":
     if user["role"] == "patient":  # doctor pages carry their own "patient-reported data" note
         st.divider()
         disclaimer()

@@ -328,8 +328,13 @@ def _history():
     )
     # 0 in the list above means custom dates
     if choice == 0:
+        # the api goes back 2 years at most, so the picker does too (older dates would just show nothing)
         rng = c2.date_input(
-            t("h_dates"), value=(date.today() - timedelta(days=29), date.today()), max_value=date.today(), key="h_range"
+            t("h_dates"),
+            value=(date.today() - timedelta(days=29), date.today()),
+            min_value=date.today() - timedelta(days=729),
+            max_value=date.today(),
+            key="h_range",
         )
         if isinstance(rng, (tuple, list)) and len(rng) == 2:
             start, end = rng

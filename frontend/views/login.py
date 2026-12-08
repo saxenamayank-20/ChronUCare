@@ -98,7 +98,7 @@ def login_page(role: str):
                     body: dict[str, str | int] = {"username": username, "password": password}
                     if role == "receptionist":
                         if not doctor_id:
-                            st.error(t("l_doctor_id") + " is required.")
+                            st.error(t("l_need_doctor_id"))
                             st.stop()  # don't call the api without it
                         body["doctor_id"] = int(doctor_id)
                     r = api.post(f"/auth/{role}/login", body)
@@ -111,8 +111,8 @@ def login_page(role: str):
                     st.rerun()
                 except ApiError as e:
                     wrong_key = "l_wrong_r" if role == "receptionist" else "l_wrong"
-                    # backend errors come in english, so match the text and show our translated message instead
-                    st.error(t(wrong_key) if "Wrong username" in str(e) or "Doctor ID" in str(e) else str(e))
+                    # 401 = wrong details -> our translated message; anything else (server down etc) as it came
+                    st.error(t(wrong_key) if e.status == 401 else str(e))
             st.markdown(f'<div class="cu-hint">{t(cfg["hint"])}</div>', unsafe_allow_html=True)
             # only patients get a sign up form
             if role == "patient":

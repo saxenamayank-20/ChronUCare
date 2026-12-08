@@ -13,6 +13,7 @@ STATUS = {
     "worse": "status_worse",
     "improving": "status_improving",
     "about the same": "status_same",
+    "no comparison": "status_nocompare",
     "no data": "status_nodata",
 }
 
@@ -22,19 +23,26 @@ def render(user):
     first = user["name"].split(" (")[0].split()[0]
     hero(t("welcome", name=first), t("explore"))
 
-    # defaults first so the page still draws if one of the calls fails
-    trend, upcoming, n_docs, doses = None, [], 0, []
-    try:
-        trend = api.get("/trends")
-        upcoming = [
-            a
-            for a in api.get("/me/appointments", history_days=0)
-            if a["date"] >= date.today().isoformat() and a["status"] != "completed"
-        ]
-        n_docs = len(api.get("/me/documents"))
-        doses = api.get("/me/medicines/checklist")
-    except ApiError as e:
-        st.error(str(e))
+    # each call on its own, so one failing only blanks its own bit - the page still draws (one error shown at most)
+    errors: list[str] = []
+
+    def fetch(path, default, **params):
+        try:
+            return api.get(path, **params)
+        except ApiError as e:
+            errors.append(str(e))
+            return default
+
+    trend = fetch("/trends", None)
+    upcoming = [
+        a
+        for a in fetch("/me/appointments", [], history_days=0)
+        if a["date"] >= date.today().isoformat() and a["status"] != "completed"
+    ]
+    n_docs = len(fetch("/me/documents", []))
+    doses = fetch("/me/medicines/checklist", [])
+    if errors:
+        st.error(errors[0])
     if trend:
         strip(f"<b>{t('week_label')}</b> {t(STATUS[trend['status']])}")
 

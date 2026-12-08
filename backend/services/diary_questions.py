@@ -74,7 +74,8 @@ def counts(entries: list[dict]) -> dict:
         c["watery"] += x.get("stool_form") == "watery"
         c["appetite_low"] += x.get("appetite") in ("less", "very_poor")
         for s in x.get("other_symptoms", []):
-            c[s] += 1
+            if s in c:  # skip anything that isn't a known option (e.g. from an older version)
+                c[s] += 1
     return {
         "answered_days": answered,
         # only things that actually came up go to the doctor

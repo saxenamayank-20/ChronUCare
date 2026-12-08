@@ -160,7 +160,8 @@ def update(patient_id: int, med_id: int, changes: dict):
     if not cur:
         return None
     # start from what's saved and lay the changes on top, then clean it all like a new one
-    merged = {**_row(cur), **{k: v for k, v in changes.items() if v is not None}}
+    # null is ignored, except for end_date where it means "no end date any more"
+    merged = {**_row(cur), **{k: v for k, v in changes.items() if v is not None or k == "end_date"}}
     c = clean(merged)
     active = 1 if merged.get("active", 1) else 0
     conn = get_conn()
@@ -305,14 +306,33 @@ def calendar_ics(patient_id: int) -> str:
                 f"DTSTART:{start:%Y%m%dT%H%M%S}",
                 "DURATION:PT10M",
                 f"RRULE:{rule}",
-                f"SUMMARY:{title}{food}",
+                f"SUMMARY:{_ics_text(title + food)}",
                 "DESCRIPTION:Tick it off in ChronUCare > My Medicines",
                 "BEGIN:VALARM",
                 "ACTION:DISPLAY",
-                f"DESCRIPTION:{title}",
+                f"DESCRIPTION:{_ics_text(title)}",
                 "TRIGGER:PT0M",  # alarm right at the dose time
                 "END:VALARM",
                 "END:VEVENT",
             ]
     lines.append("END:VCALENDAR")
-    return "\r\n".join(lines) + "\r\n"  # the ics format wants windows-style line endings
+    return "\r\n".join(_fold(x) for x in lines) + "\r\n"  # the ics format wants windows-style line endings
+
+
+# commas, semicolons and backslashes mean something in ics, so a name like "Tab A, B" has to be escaped
+def _ics_text(s: str) -> str:
+    return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+
+
+# lines over 75 bytes get split, each extra piece starting with a space (strict calendar apps reject long ones)
+def _fold(line: str) -> str:
+    out: list[str] = []
+    cur = b""
+    for ch in line:
+        b = ch.encode()
+        if len(cur) + len(b) > (75 if not out else 74):
+            out.append(cur.decode())
+            cur = b""
+        cur += b
+    out.append(cur.decode())
+    return "\r\n ".join(out)

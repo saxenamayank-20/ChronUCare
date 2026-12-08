@@ -15,7 +15,10 @@ WAKE_LIMIT = 120  # seconds to wait for a sleeping server to start
 
 # the pages catch this and show the message, so it should always be something a person can read
 class ApiError(Exception):
-    pass
+    # status is the http code from the server (0 = never got an answer), so pages can react without reading the text
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
 
 
 # send the login token if there is one
@@ -49,11 +52,22 @@ def _call(method, path, timeout=TIMEOUT, **kw):
             detail = r.json().get("detail", r.text)
         except ValueError:
             detail = r.text
-        raise ApiError(str(detail))
+        if not isinstance(detail, str):  # fastapi's form checks send a list of problems, not a sentence
+            detail = "Some of what you entered isn't valid. Please check and try again."
+        raise ApiError(detail, r.status_code)
     return r
 
 
 # small wrappers so the pages can just do api.get("/x") and get json back
+def attempt(fn, *args, **kw):
+    """one call behind a button: on failure show the reason right there and return None, so the page carries on"""
+    try:
+        return fn(*args, **kw)
+    except ApiError as e:
+        st.error(str(e))
+        return None
+
+
 def get(path, **params):
     return _call("GET", path, params=params).json()
 

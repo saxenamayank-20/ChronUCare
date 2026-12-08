@@ -42,9 +42,12 @@ def compute(entries: list[dict], today: date | None = None) -> dict:
     # blood isn't used for "better", only stool and pain
     better = (b["avg_stool"] - a["avg_stool"] >= 1) or (b["avg_pain"] - a["avg_pain"] >= 1.5)
 
-    # worse is checked before better, so if both are true it says worse
+    # worse is checked before better, so if both are true it says worse.
+    # nothing logged last week means its averages are all 0, so comparing would make any week look "worse"
     if not this_wk:
         status = "no data"
+    elif not last_wk:
+        status = "no comparison"
     elif worse:
         status = "worse"
     elif better:

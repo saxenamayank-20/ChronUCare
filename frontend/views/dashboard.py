@@ -17,6 +17,7 @@ STATUS = {
     "worse": ("status_worse", st.warning),
     "improving": ("status_improving", st.success),
     "about the same": ("status_same", st.info),
+    "no comparison": ("status_nocompare", st.info),
     "no data": ("status_nodata", st.info),
 }
 ICON = {"warn": "⚠️", "good": "✅", "info": "ℹ️"}
@@ -109,8 +110,8 @@ def _reports():
                     f"{v['date']} · {t('lab_' + v['test'])}: **{v['value']:g} {tests[v['test']]['unit']}** · {src}"
                 )
                 if c2.button(t("t_remove"), key=f"rmlab_{v['id']}", type="tertiary"):
-                    api.delete(f"/me/labs/{v['id']}")
-                    st.rerun()
+                    if api.attempt(api.delete, f"/me/labs/{v['id']}") is not None:
+                        st.rerun()
 
     # adding a value by hand, e.g. from a report that never got uploaded
     with st.expander(t("t_add_value")):

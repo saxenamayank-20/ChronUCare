@@ -107,11 +107,11 @@ def _list(data):
             c1.markdown(f"{name}  \n{_when(m)}")
             # stop just pauses it and it can be restarted later, delete gets rid of it
             if c2.button(t("md_stop") if m["active"] else t("md_restart"), key=f"act_{m['id']}", width="stretch"):
-                api.patch(f"/me/medicines/{m['id']}", {"active": not m["active"]})
-                st.rerun()
+                if api.attempt(api.patch, f"/me/medicines/{m['id']}", {"active": not m["active"]}) is not None:
+                    st.rerun()
             if c3.button(t("md_delete"), key=f"del_{m['id']}", type="tertiary"):
-                api.delete(f"/me/medicines/{m['id']}")
-                st.rerun()
+                if api.attempt(api.delete, f"/me/medicines/{m['id']}") is not None:
+                    st.rerun()
     st.caption(t("md_disclaimer"))
 
 
@@ -191,7 +191,10 @@ def _add():
             format_func=lambda i: next(f"{d['title']} · {d['doc_date']}" for d in rx if d["id"] == i),
         )
         # backend guesses medicines from the OCR text line by line. the patient checks each one before saving
-        found = api.get(f"/me/medicines/suggest/{doc_id}")["suggestions"]
+        res = api.attempt(api.get, f"/me/medicines/suggest/{doc_id}")
+        if res is None:
+            return
+        found = res["suggestions"]
         if not found:
             st.info(t("md_none_found"))
         else:

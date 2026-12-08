@@ -196,6 +196,8 @@ def plan(patient_id: int, today: date | None = None) -> dict:
         "week_goal": WEEK_GOAL[goal_key],
         "week_minutes": sum(a["minutes"] for a in log),
         "log": log,
+        # every exercise, not just this level's: the log can hold ones from when the level was different
+        "exercise_keys": {e["name"]: e["key"] for e in EXERCISES},
         "safety": SAFETY,
         "research": RESEARCH,
     }

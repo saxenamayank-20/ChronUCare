@@ -198,3 +198,16 @@ def test_receptionist_completes_visit(client):
     assert up.status_code == 200, up.text
     # the prescription should land in the patient's own documents
     assert any(d["kind"] == "prescription" for d in client.get("/me/documents", headers=h).json())
+
+
+# an end date can be taken off again (null used to be ignored), other fields still ignore null
+def test_medicine_end_date_can_be_cleared(client):
+    h = _register(client, "enddatepatient")
+    m = client.post(
+        "/me/medicines",
+        json={"name": "Budesonide", "dose": "9 mg", "slots": ["morning"], "end_date": "2099-01-31"},
+        headers=h,
+    ).json()
+    assert m["end_date"] == "2099-01-31"
+    cleared = client.patch(f"/me/medicines/{m['id']}", json={"end_date": None, "dose": None}, headers=h).json()
+    assert cleared["end_date"] is None and cleared["dose"] == "9 mg"

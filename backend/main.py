@@ -485,7 +485,7 @@ def add_medicine(body: MedicineIn, pid: int = Depends(current_patient)):
 @app.patch("/me/medicines/{med_id}")
 def edit_medicine(med_id: int, body: MedicineIn, pid: int = Depends(current_patient)):
     try:
-        m = medicines.update(pid, med_id, body.model_dump())
+        m = medicines.update(pid, med_id, body.model_dump(exclude_unset=True))  # only what was sent
     except ValueError as ex:
         raise HTTPException(400, str(ex)) from ex
     if not m:

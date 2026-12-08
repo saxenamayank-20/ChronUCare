@@ -50,12 +50,12 @@ def _card(a, past: bool):
         c1.markdown(f"**{a['doctor_name']}** · {sp}  \n{a['clinic']}, {a['area']}  \n📝 {reason}")
         when = t("ap_when", date=a["date"], time=a["time"])
         if past:
-            rx = "  \nPrescription added by the clinic." if a.get("has_prescription") else ""
+            rx = "  \n" + t("ma_rx_added") if a.get("has_prescription") else ""
             c2.markdown(f"**{when}**  \n{t('ap_visited')}{rx}")
         else:
             sym = t("ap_sym", p=window(a["share_symptoms_days"])) if a["consent_share"] else t("ap_sym_no")
             docs = t("ap_docs", p=window(a["share_docs_days"])) if a["share_docs_days"] else t("ap_docs_no")
-            rx = "  \nPrescription added by the clinic." if a.get("has_prescription") else ""
+            rx = "  \n" + t("ma_rx_added") if a.get("has_prescription") else ""
             c2.markdown(f"**{when}**  \n{sym}  \n{docs}{rx}")
 
 

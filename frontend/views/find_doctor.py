@@ -74,7 +74,9 @@ def _list():
         format_func=lambda s: t(f"sp_{s}") if f"sp_{s}" in S else s,
     )
     st.session_state.specialty_pref = spec
-    docs = api.get("/doctors", specialty=spec)
+    docs = api.attempt(api.get, "/doctors", specialty=spec)
+    if docs is None:
+        return
     st.caption(t("fd_demo"))
     for d in docs:
         with st.container(border=True):
@@ -119,7 +121,9 @@ def _booking(doc):
     for s in slots:
         by_day.setdefault(s["date"], []).append(s)
     # date picker starts on the first day with a free slot and goes up to a month ahead
-    first, last = date.fromisoformat(min(by_day)), date.today() + timedelta(days=29)
+    # (stretched if the clinic has slots further out, so the picker never refuses its own starting day)
+    first = max(date.fromisoformat(min(by_day)), date.today())
+    last = max(date.today() + timedelta(days=29), date.fromisoformat(max(by_day)))
     c1, c2 = st.columns([1, 2], gap="large")
     day = c1.date_input(t("fd_pick_date"), value=first, min_value=date.today(), max_value=last, key="book_day")
     with c2:

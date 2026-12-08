@@ -1,4 +1,4 @@
-# builds the doctor-visit summary: short text for whatsapp + one page pdf
+# builds the doctor-visit summary: short text for whatsapp + a pdf (one page, more if it runs long)
 import io
 from datetime import date, timedelta
 
@@ -52,6 +52,7 @@ def build(patient_id: int, days: int = 30, today: date | None = None) -> dict:
 
     s = {
         "patient": p["name"] if p else "Patient",  # fallback if the patient row is gone
+        "days": days,
         "from": start,
         "to": today.isoformat(),
         "days_logged": len(es),
@@ -91,7 +92,7 @@ def to_text(s: dict, appt: dict | None = None) -> str:
     return "\n".join(lines)
 
 
-# one A4 page drawn by hand with reportlab. y starts at the top and moves down after every line
+# A4 drawn by hand with reportlab. y starts at the top and moves down after every line
 def to_pdf(s: dict, appt: dict | None = None) -> bytes:
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
@@ -101,6 +102,9 @@ def to_pdf(s: dict, appt: dict | None = None) -> bytes:
     # write one line at the left margin, then step down by `gap` mm
     def line(text, size=10, bold=False, gap=6):
         nonlocal y
+        if y < 20 * mm:  # out of room - carry on at the top of a new page
+            c.showPage()
+            y = h - 20 * mm
         c.setFont("Helvetica-Bold" if bold else "Helvetica", size)
         c.drawString(20 * mm, y, text)
         y -= gap * mm
@@ -110,7 +114,7 @@ def to_pdf(s: dict, appt: dict | None = None) -> bytes:
     if appt:
         line(f"Appointment: {appt['doctor_name']} ({appt['clinic']}), {appt['date']} {appt['time']}")
     y -= 3 * mm  # small gap before each section
-    line("Last 30 days", 12, True, 7)
+    line(f"Last {_days(s['days'])}", 12, True, 7)
     line(f"Average toilet visits per day: {s['avg_stool']}")
     line(f"Average pain score: {s['avg_pain']} / 10")
     line(f"Days with blood: {s['blood_days']}      Days with fever: {s['fever_days']}")
