@@ -1,9 +1,9 @@
-# where uploaded reports and prescriptions are kept.
-#   R2_* settings empty -> a folder on this machine (backend/data/uploads/<patient>/<file>)
-#   R2_* settings set   -> a private Cloudflare R2 bucket (S3-compatible). Needed on Render: its disk is wiped
-#                          on every deploy and restart, so files kept there would disappear.
-# Files are never public in either case: the bucket has no public access, and the API only hands a file to the
-# patient who owns it or a doctor it is shared with. R2 encrypts everything it stores (AES-256).
+# where uploaded reports and prescriptions are kept - picked once, from the settings:
+#   R2_* settings set        -> a private Cloudflare R2 bucket (optional; for when files outgrow the database)
+#   database is Postgres     -> the "files" table in that database (the free deploy: Render's own disk is wiped
+#                               on every deploy and restart, so files can't live there; Neon encrypts its storage)
+#   otherwise (local SQLite) -> a folder on this machine (backend/data/uploads/<patient>/<file>)
+# Files are never public: the API only hands a file to the patient who owns it or a doctor it is shared with.
 import os
 import shutil
 from pathlib import Path
@@ -72,6 +72,35 @@ class R2Store:
                 self.client.delete_objects(Bucket=self.bucket, Delete={"Objects": keys, "Quiet": True})
 
 
+class DatabaseStore:
+    def put(self, key: str, data: bytes, mime: str) -> None:
+        from backend.db import get_conn
+
+        with get_conn() as conn:
+            conn.execute("INSERT INTO files (key, mime, data) VALUES (?, ?, ?)", (key, mime, data))
+            conn.commit()
+
+    def get(self, key: str) -> bytes | None:
+        from backend.db import one
+
+        row = one("SELECT data FROM files WHERE key = ?", (key,))
+        return bytes(row["data"]) if row else None
+
+    def delete(self, key: str) -> None:
+        from backend.db import get_conn
+
+        with get_conn() as conn:
+            conn.execute("DELETE FROM files WHERE key = ?", (key,))
+            conn.commit()
+
+    def clear(self) -> None:
+        from backend.db import get_conn
+
+        with get_conn() as conn:
+            conn.execute("DELETE FROM files")
+            conn.commit()
+
+
 def r2_from_env() -> R2Store | None:
     values = {name: os.getenv(name, "").strip() for name in R2_SETTINGS}
     if not any(values.values()):
@@ -99,7 +128,9 @@ _store: Store | None = None
 def get_store() -> Store:
     global _store
     if _store is None:
-        _store = r2_from_env() or LocalStore(LOCAL_DIR)
+        from backend.db import is_postgres
+
+        _store = r2_from_env() or (DatabaseStore() if is_postgres() else LocalStore(LOCAL_DIR))
     return _store
 
 

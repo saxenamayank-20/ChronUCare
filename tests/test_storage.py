@@ -1,4 +1,4 @@
-# uploaded files: the local folder store, and the R2 store against a fake S3 (moto) - no real bucket, no keys
+# uploaded files: the local folder store, the database store, and the R2 store against a fake S3 (moto)
 import boto3
 import pytest
 from moto import mock_aws
@@ -57,3 +57,16 @@ def test_r2_settings(monkeypatch):
     store = storage.r2_from_env()
     assert isinstance(store, storage.R2Store)
     assert store.client.meta.endpoint_url == "https://x.r2.cloudflarestorage.com"
+
+
+def test_database_store_round_trip(client):  # client: a fresh test database with the files table
+    s = storage.DatabaseStore()
+    data = bytes(range(256)) * 100  # any bytes survive, not just text
+    s.put("9/scan.jpg", data, "image/jpeg")
+    assert s.get("9/scan.jpg") == data
+    assert s.get("9/other.jpg") is None
+    s.delete("9/scan.jpg")
+    assert s.get("9/scan.jpg") is None
+    s.put("9/a.pdf", b"%PDF", "application/pdf")
+    s.clear()
+    assert s.get("9/a.pdf") is None

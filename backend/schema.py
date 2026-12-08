@@ -5,6 +5,7 @@ from sqlalchemy import (
     Column,
     Float,
     Integer,
+    LargeBinary,
     MetaData,
     PrimaryKeyConstraint,
     Table,
@@ -198,4 +199,14 @@ sessions = Table(
     Column("role", Text),
     Column("user_id", Integer),
     Column("expires_at", Float),
+)
+
+# uploaded reports/prescriptions when the database is Postgres and no R2 bucket is set up (see storage.py).
+# key is "<patient id>/<random name>" - the same key the documents table points to.
+files = Table(
+    "files",
+    metadata,
+    Column("key", Text, primary_key=True),
+    Column("mime", Text),
+    Column("data", LargeBinary, nullable=False),
 )
