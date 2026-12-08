@@ -96,6 +96,10 @@ def logout():
     st.rerun()
 
 
+if not api.wake_up():
+    st.error("The server isn't answering. Please refresh the page in a minute.")
+    st.stop()
+
 user = st.session_state.get("auth")
 if not user:
     inject_css(st.query_params.get("role", "patient"))

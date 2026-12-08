@@ -13,7 +13,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from backend.db import get_conn, init_db, one, rows
+from backend.db import get_conn, init_db, is_postgres, one, rows
 from backend.services import (
     auth,
     booking,
@@ -34,11 +34,20 @@ from backend.services import (
 load_dotenv()
 
 
+def should_seed_demo() -> bool:
+    """demo patients/doctors on an empty database: always on a local SQLite file, and on a server
+    (Postgres) only when SEED_DEMO=true - a real deployment must never get accounts with known passwords"""
+    setting = os.getenv("SEED_DEMO", "").strip().lower()
+    if setting:
+        return setting in ("1", "true", "yes")
+    return not is_postgres()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()  # runs any pending Alembic migrations
-    if not one("SELECT id FROM patients LIMIT 1"):
-        from scripts.seed_demo import main as seed  # first run (or pre-login database): fill demo data
+    if should_seed_demo() and not one("SELECT id FROM patients LIMIT 1"):
+        from scripts.seed_demo import main as seed  # first run on an empty database: fill demo data
 
         seed()
     yield
@@ -203,7 +212,7 @@ def _recent(patient_id: int, before_date: str, n: int = 6):
 # ---------- health ----------
 @app.get("/health")
 def health():
-    return {"ok": True, "guides_loaded": retriever.reload()}
+    return {"ok": True, "guides_loaded": retriever.loaded() is not None}
 
 
 # ---------- login ----------
