@@ -20,15 +20,18 @@ dependencies = [
     "scikit-learn==1.9.1",
     "reportlab>=5.1.0",
     "rapidocr-onnxruntime>=1.4.4",
+    "sqlalchemy>=2.1.10",
+    "alembic>=1.20.1",
+    "psycopg[binary]>=3.3.9",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
-    "httpx>=0.28.1",
     "ruff",
     "mypy",
     "types-requests",
+    "httpx2>=2.18.1",
 ]
 
 [tool.uv]

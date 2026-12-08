@@ -24,13 +24,36 @@ uv run streamlit run frontend/app.py
 
 Backend docs: http://127.0.0.1:8000/docs
 
+## Database
+
+SQLAlchemy Core talks to the database: a local SQLite file when `DATABASE_URL` is empty, Postgres (Neon) when it
+is set. The tables are defined in `backend/schema.py` and created or changed only by **Alembic migrations** in
+`backend/migrations/versions/` - every change to the tables is a numbered file in git, like a commit for the
+database. The API runs any pending migrations when it starts.
+
+```
+uv run alembic upgrade head                                          # bring the database up to date
+uv run alembic revision --autogenerate -m "add x" --rev-id 0002      # after changing backend/schema.py
+uv run alembic check                                                 # does the database match schema.py?
+```
+
+Read every generated migration before committing it.
+
 ## Checks
 
 ```
 uv run ruff check          # lint
 uv run ruff format         # format the code
 uv run mypy                # type checks
-uv run pytest              # tests
+uv run pytest              # tests (API tests use a throw-away SQLite database)
+```
+
+To run the API tests on Postgres as well (the database is wiped, never use a real one):
+
+```
+docker run -d --rm --name chronucare-test-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:5433:5432 postgres:17
+TEST_DATABASE_URL=postgresql://postgres:test@127.0.0.1:5433/postgres uv run pytest
+docker stop chronucare-test-pg
 ```
 
 Add a package with `uv add <name>` (or `uv add --dev <name>` for tools), never `pip install`. After changing

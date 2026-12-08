@@ -92,7 +92,7 @@ def save(
     (folder / stored).write_bytes(data)
 
     conn = get_conn()
-    cur = conn.execute(
+    doc_id = conn.insert(
         "INSERT INTO documents (patient_id, kind, title, doc_date, filename, stored_name, mime, size, ocr_text, "
         "ocr_status, shared) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
@@ -110,11 +110,10 @@ def save(
         ),
     )
     conn.commit()
-    doc_id = cur.lastrowid
     conn.close()
     if kind in ("report", "other") and text:
         labs.save_from_document(patient_id, doc_id, text, doc_date)  # lab values for My Trends
-    saved = get(patient_id, int(doc_id or 0))
+    saved = get(patient_id, doc_id)
     assert saved is not None  # just inserted
     return saved
 

@@ -8,7 +8,8 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from backend.db import DB_PATH, get_conn, init_db  # noqa: E402
+from backend.db import get_conn, reset_db  # noqa: E402
+from backend.services import documents  # noqa: E402
 from backend.services.auth import hash_password  # noqa: E402
 
 CITY = "Jabalpur"
@@ -84,34 +85,33 @@ def fake_entries(today, flare=True, seed=7):
 def add_past_visits(conn, today):
     for pid, ago, doc, time, reason in PAST_VISITS:
         d = (today - timedelta(days=ago)).isoformat()
-        cur = conn.execute("INSERT INTO slots (doctor_id, date, time, booked) VALUES (?, ?, ?, 1)", (doc, d, time))
+        slot_id = conn.insert("INSERT INTO slots (doctor_id, date, time, booked) VALUES (?, ?, ?, 1)", (doc, d, time))
         conn.execute(
             "INSERT INTO appointments (patient_id, doctor_id, slot_id, consent_share, status, "
             "share_symptoms_days, share_docs_days, reason) VALUES (?, ?, ?, 1, 'completed', 90, 180, ?)",
-            (pid, doc, cur.lastrowid, reason),
+            (pid, doc, slot_id, reason),
         )
 
 
 def main():
-    if DB_PATH.exists():
-        DB_PATH.unlink()
-    shutil.rmtree(DB_PATH.parent / "uploads", ignore_errors=True)  # uploaded reports belong to the old data
-    init_db()
+    reset_db()  # every table emptied and rebuilt from the migrations
+    shutil.rmtree(documents.UPLOAD_DIR, ignore_errors=True)  # uploaded reports belong to the old data
     today = date.today()
     conn = get_conn()
     for i, (name, phone, email, area, lat, lon, username, flare) in enumerate(PATIENTS, start=1):
-        conn.execute(
-            "INSERT INTO patients (id, name, phone, email, area, lat, lon, username, password_hash) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (i, name, phone, email, area, lat, lon, username, hash_password(PATIENT_PASSWORD)),
+        pid = conn.insert(
+            "INSERT INTO patients (name, phone, email, area, lat, lon, username, password_hash) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (name, phone, email, area, lat, lon, username, hash_password(PATIENT_PASSWORD)),
         )
+        assert pid == i, "demo patients must be ids 1..N (PAST_VISITS refers to them)"
         for e in fake_entries(today, flare, seed=7 + i):
             conn.execute(
                 "INSERT INTO entries (patient_id, date, raw_text, stool_count, blood, pain, urgency, fever, "
                 "sleep_quality, mood, notes, flags, source, confirmed) "
                 "VALUES (:pid, :date, :raw_text, :stool_count, :blood, :pain, :urgency, :fever, "
                 ":sleep_quality, :mood, '', :flags, 'demo', 1)",
-                {**e, "pid": i},
+                {**e, "pid": pid},
             )
     for doc in DOCTORS:
         name, spec, clinic, area, lat, lon, fee = doc

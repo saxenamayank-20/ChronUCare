@@ -3,6 +3,7 @@
 import json
 import os
 import smtplib
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from urllib.parse import quote
@@ -12,7 +13,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from backend.db import get_conn, has_login_columns, init_db, one, rows
+from backend.db import get_conn, init_db, one, rows
 from backend.services import (
     auth,
     booking,
@@ -31,16 +32,19 @@ from backend.services import (
 )
 
 load_dotenv()
-app = FastAPI(title="ChronUCare API")
 
 
-@app.on_event("startup")
-def startup():
-    init_db()
-    if not has_login_columns() or not one("SELECT id FROM patients LIMIT 1"):
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()  # runs any pending Alembic migrations
+    if not one("SELECT id FROM patients LIMIT 1"):
         from scripts.seed_demo import main as seed  # first run (or pre-login database): fill demo data
 
         seed()
+    yield
+
+
+app = FastAPI(title="ChronUCare API", lifespan=lifespan)
 
 
 # ---------- models ----------
@@ -380,6 +384,8 @@ def my_appointments(history_days: int = 180, pid: int = Depends(current_patient)
 @app.get("/me/settings")
 def my_settings(pid: int = Depends(current_patient)):
     s = one("SELECT default_symptoms_days, default_docs_days FROM patients WHERE id = ?", (pid,))
+    if s is None:
+        raise HTTPException(404, "Account not found.")
     return {**s, "symptom_windows": booking.SYMPTOM_WINDOWS, "doc_windows": booking.DOC_WINDOWS}
 
 

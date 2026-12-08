@@ -24,7 +24,8 @@ def book(
             conn.rollback()
             raise SlotTaken("This slot was just booked. Please pick another one.")
         slot = conn.execute("SELECT * FROM slots WHERE id = ?", (slot_id,)).fetchone()
-        cur = conn.execute(
+        assert slot is not None  # the UPDATE above just matched it
+        appt_id = conn.insert(
             "INSERT INTO appointments (patient_id, doctor_id, slot_id, consent_share, status, share_symptoms_days, "
             "share_docs_days, reason) VALUES (?, ?, ?, ?, 'booked', ?, ?, ?)",
             (
@@ -38,7 +39,6 @@ def book(
             ),
         )
         conn.commit()
-        appt_id = cur.lastrowid
     finally:
         conn.close()
     return get_appointment(appt_id)

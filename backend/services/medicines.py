@@ -122,7 +122,7 @@ def clean(m: dict) -> dict:
 def add(patient_id: int, m: dict) -> dict:
     c = clean(m)
     conn = get_conn()
-    cur = conn.execute(
+    mid = conn.insert(
         "INSERT INTO medicines (patient_id, document_id, name, dose, slots, frequency, weekday, food, start_date, "
         "end_date, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
         (
@@ -139,7 +139,6 @@ def add(patient_id: int, m: dict) -> dict:
         ),
     )
     conn.commit()
-    mid = cur.lastrowid
     conn.close()
     return _row(one("SELECT * FROM medicines WHERE id = ?", (mid,)))
 

@@ -3,8 +3,9 @@
 import hashlib
 import hmac
 import secrets
-import sqlite3
 import time
+
+from sqlalchemy.exc import IntegrityError
 
 from backend.db import get_conn, one
 
@@ -52,13 +53,12 @@ def register_patient(
     username = username.strip().lower()
     conn = get_conn()
     try:
-        cur = conn.execute(
+        patient_id = conn.insert(
             "INSERT INTO patients (name, phone, email, area, username, password_hash) VALUES (?, ?, ?, ?, ?, ?)",
             (name.strip(), phone.strip(), email.strip().lower(), area.strip(), username, hash_password(password)),
         )
-        patient_id = cur.lastrowid
         conn.commit()
-    except sqlite3.IntegrityError:
+    except IntegrityError:  # username already taken
         conn.close()
         return None
     conn.close()

@@ -1,73 +1,165 @@
-# sqlite setup - one local file, no server needed
-import sqlite3
+# database access through SQLAlchemy Core: SQLite on your machine, Postgres (Neon) when deployed.
+#   DATABASE_URL not set -> backend/data/chronucare.db (local file, no server needed)
+#   DATABASE_URL set     -> that database, e.g. the postgresql://... link Neon gives you
+# The tables live in backend/schema.py and are created/changed only by Alembic migrations
+# (backend/migrations), never by hand.
+#
+# The rest of the app writes plain SQL with "?" placeholders: get_conn(), rows() and one() turn those into
+# SQLAlchemy bound parameters, so values are always sent separately from the SQL (no SQL injection).
+import os
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 
-DB_PATH = Path(__file__).parent / "data" / "chronucare.db"
+from sqlalchemy import Engine, create_engine, event, inspect, text
+from sqlalchemy.engine import Connection, CursorResult
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS patients (
-    id INTEGER PRIMARY KEY, name TEXT, phone TEXT, email TEXT,
-    area TEXT, lat REAL, lon REAL,
-    username TEXT UNIQUE, password_hash TEXT
-);
-CREATE TABLE IF NOT EXISTS entries (
-    id INTEGER PRIMARY KEY, patient_id INTEGER, date TEXT, raw_text TEXT,
-    stool_count INTEGER, blood INTEGER, pain INTEGER, urgency INTEGER,
-    fever INTEGER, sleep_quality INTEGER, mood INTEGER, notes TEXT,
-    flags TEXT, source TEXT, confirmed INTEGER DEFAULT 1, extra TEXT,
-    UNIQUE(patient_id, date)
-);
-CREATE TABLE IF NOT EXISTS doctors (
-    id INTEGER PRIMARY KEY, name TEXT, specialty TEXT, clinic TEXT,
-    area TEXT, lat REAL, lon REAL, phone TEXT, fee INTEGER,
-    username TEXT UNIQUE, password_hash TEXT
-);
-CREATE TABLE IF NOT EXISTS receptionists (
-    id INTEGER PRIMARY KEY, name TEXT, username TEXT UNIQUE, password_hash TEXT
-);
-CREATE TABLE IF NOT EXISTS slots (
-    id INTEGER PRIMARY KEY, doctor_id INTEGER, date TEXT, time TEXT,
-    booked INTEGER DEFAULT 0
-);
-CREATE TABLE IF NOT EXISTS appointments (
-    id INTEGER PRIMARY KEY, patient_id INTEGER, doctor_id INTEGER,
-    slot_id INTEGER, consent_share INTEGER, status TEXT,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS documents (
-    id INTEGER PRIMARY KEY, patient_id INTEGER, kind TEXT, title TEXT, doc_date TEXT,
-    filename TEXT, stored_name TEXT, mime TEXT, size INTEGER, ocr_text TEXT, ocr_status TEXT,
-    shared INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS appointment_documents (
-    appointment_id INTEGER NOT NULL, document_id INTEGER NOT NULL UNIQUE,
-    PRIMARY KEY (appointment_id, document_id)
-);
-CREATE TABLE IF NOT EXISTS lab_values (
-    id INTEGER PRIMARY KEY, patient_id INTEGER, document_id INTEGER, test TEXT, value REAL, date TEXT,
-    source TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS medicines (
-    id INTEGER PRIMARY KEY, patient_id INTEGER, document_id INTEGER, name TEXT, dose TEXT, slots TEXT,
-    frequency TEXT, weekday INTEGER, food TEXT, start_date TEXT, end_date TEXT, active INTEGER DEFAULT 1,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS med_logs (
-    id INTEGER PRIMARY KEY, patient_id INTEGER, medicine_id INTEGER, slot TEXT, date TEXT,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS activities (
-    id INTEGER PRIMARY KEY, patient_id INTEGER, date TEXT, activity TEXT, minutes INTEGER,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE IF NOT EXISTS sessions (
-    token TEXT PRIMARY KEY, role TEXT, user_id INTEGER, expires_at REAL
-);
-"""
+DATA_DIR = Path(__file__).parent / "data"
+DB_PATH = DATA_DIR / "chronucare.db"
+ROOT = Path(__file__).resolve().parent.parent
+
+Params = Sequence[Any] | Mapping[str, Any]
+
+_engine: Engine | None = None
 
 
-# how much history is shared with a doctor: symptoms 3 months, reports 6 months unless the patient changes it
-LATER_COLUMNS = [
+def database_url() -> str:
+    url = os.getenv("DATABASE_URL", "").strip()
+    return normalise_url(url) if url else f"sqlite:///{DB_PATH}"
+
+
+def normalise_url(url: str) -> str:
+    """Neon / Render hand out postgres:// or postgresql:// links; use the psycopg (v3) driver for them"""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix) :]
+    return url
+
+
+def get_engine() -> Engine:
+    global _engine
+    if _engine is None:
+        _engine = make_engine(database_url())
+    return _engine
+
+
+def make_engine(url: str) -> Engine:
+    if url.startswith("sqlite"):
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        engine = create_engine(url, connect_args={"check_same_thread": False})
+
+        @event.listens_for(engine, "connect")
+        def _sqlite_pragmas(dbapi_conn, _record):
+            cur = dbapi_conn.cursor()
+            cur.execute("PRAGMA busy_timeout = 5000")  # wait instead of failing if another request is writing
+            cur.close()
+
+        return engine
+    # pre_ping: Neon closes idle connections when it pauses - check before use and reconnect if needed
+    return create_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_recycle=300)
+
+
+def use_database(url: str) -> Engine:
+    """point the app at another database (tests, scripts). Returns the new engine."""
+    global _engine
+    if _engine is not None:
+        _engine.dispose()
+    _engine = make_engine(normalise_url(url))
+    return _engine
+
+
+def is_postgres() -> bool:
+    return get_engine().dialect.name == "postgresql"
+
+
+# ---------- running SQL ----------
+def _bind(sql: str, args: Params) -> tuple[str, dict[str, Any]]:
+    """'... WHERE id = ? AND x = ?', (1, 'a')  ->  '... WHERE id = :p0 AND x = :p1', {'p0': 1, 'p1': 'a'}"""
+    if isinstance(args, Mapping):
+        return sql, dict(args)
+    parts = sql.split("?")
+    if len(parts) - 1 != len(args):
+        raise ValueError(f"SQL has {len(parts) - 1} placeholders but {len(args)} values were given")
+    out = parts[0]
+    for i, part in enumerate(parts[1:]):
+        out += f":p{i}{part}"
+    return out, {f"p{i}": v for i, v in enumerate(args)}
+
+
+class Result:
+    """what conn.execute() returns: rows come back as plain dicts"""
+
+    def __init__(self, res: CursorResult):
+        self._res = res
+        self.rowcount = res.rowcount
+
+    def fetchone(self) -> dict[str, Any] | None:
+        if not self._res.returns_rows:
+            return None
+        r = self._res.mappings().fetchone()
+        return dict(r) if r is not None else None
+
+    def fetchall(self) -> list[dict[str, Any]]:
+        if not self._res.returns_rows:
+            return []
+        return [dict(r) for r in self._res.mappings().fetchall()]
+
+
+class Conn:
+    """one database connection with an open transaction: execute(), then commit() and close()"""
+
+    def __init__(self, conn: Connection):
+        self._conn = conn
+
+    def execute(self, sql: str, args: Params = ()) -> Result:
+        stmt, params = _bind(sql, args)
+        return Result(self._conn.execute(text(stmt), params))
+
+    def executemany(self, sql: str, seq: Iterable[Params]) -> None:
+        batch = [_bind(sql, a) for a in seq]
+        if batch:
+            self._conn.execute(text(batch[0][0]), [p for _, p in batch])
+
+    def insert(self, sql: str, args: Params = ()) -> int:
+        """run an INSERT and return the new row's id (works on SQLite and Postgres)"""
+        row = self.execute(sql.rstrip() + " RETURNING id", args).fetchone()
+        assert row is not None
+        return int(row["id"])
+
+    def commit(self) -> None:
+        self._conn.commit()
+
+    def rollback(self) -> None:
+        self._conn.rollback()
+
+    def close(self) -> None:
+        # anything not committed is rolled back
+        self._conn.close()
+
+    def __enter__(self) -> "Conn":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
+def get_conn() -> Conn:
+    return Conn(get_engine().connect())
+
+
+def rows(sql: str, args: Params = ()) -> list[dict[str, Any]]:
+    with get_conn() as conn:
+        return conn.execute(sql, args).fetchall()
+
+
+def one(sql: str, args: Params = ()) -> dict[str, Any] | None:
+    with get_conn() as conn:
+        return conn.execute(sql, args).fetchone()
+
+
+# ---------- creating / upgrading the tables ----------
+# columns that older local SQLite databases (made before migrations existed) may be missing
+_LEGACY_COLUMNS = [
     ("entries", "extra", "TEXT"),
     ("appointments", "share_symptoms_days", "INTEGER DEFAULT 90"),
     ("appointments", "share_docs_days", "INTEGER DEFAULT 0"),
@@ -76,44 +168,40 @@ LATER_COLUMNS = [
     ("appointments", "reason", "TEXT"),
     ("receptionists", "doctor_id", "INTEGER"),
 ]
+BASELINE = "0001"  # the migration that matches the tables as they were before Alembic
 
 
-def get_conn():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row  # rows behave like dicts
-    return conn
+def _alembic_config():
+    from alembic.config import Config
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "backend" / "migrations"))
+    cfg.attributes["engine"] = get_engine()  # migrations run on the same database as the app
+    return cfg
 
 
-def init_db():
-    conn = get_conn()
-    conn.executescript(SCHEMA)
-    # columns added after the first release - add them to older databases
-    for table, col, decl in LATER_COLUMNS:
-        cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
-        if col not in cols:
-            conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
-    conn.commit()
-    conn.close()
+def init_db() -> None:
+    """bring the database up to the latest migration (safe to run on every start)"""
+    from alembic import command
+
+    engine = get_engine()
+    tables = set(inspect(engine).get_table_names())
+    if "patients" in tables and "alembic_version" not in tables:
+        # a database from before migrations: add any missing columns, then mark it as the baseline
+        with engine.begin() as conn:
+            for table, col, decl in _LEGACY_COLUMNS:
+                if table in tables and col not in {c["name"] for c in inspect(conn).get_columns(table)}:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {decl}"))
+        command.stamp(_alembic_config(), BASELINE)
+    command.upgrade(_alembic_config(), "head")
 
 
-def rows(sql, args=()):
-    conn = get_conn()
-    out = [dict(r) for r in conn.execute(sql, args).fetchall()]
-    conn.close()
-    return out
+def reset_db() -> None:
+    """delete every table and build them again from the migrations (demo data / tests only)"""
+    from backend.schema import metadata
 
-
-def one(sql, args=()):
-    conn = get_conn()
-    r = conn.execute(sql, args).fetchone()
-    conn.close()
-    return dict(r) if r else None
-
-
-def has_login_columns() -> bool:
-    # databases made before logins existed need a re-seed
-    conn = get_conn()
-    cols = {r["name"] for t in ("patients", "doctors") for r in conn.execute(f"PRAGMA table_info({t})")}
-    conn.close()
-    return "password_hash" in cols
+    engine = get_engine()
+    with engine.begin() as conn:
+        metadata.drop_all(conn)
+        conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    init_db()

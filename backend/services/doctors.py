@@ -25,8 +25,10 @@ def list_doctors(patient_id: int, specialty: str | None = None):
         sql, args = sql + " WHERE specialty = ?", (specialty,)
     docs = rows(sql, args)
     for d in docs:
-        coords = p and p["lat"] is not None and p["lon"] is not None and d["lat"] is not None and d["lon"] is not None
-        d["distance_km"] = haversine_km(p["lat"], p["lon"], d["lat"], d["lon"]) if coords else None
+        if p and None not in (p["lat"], p["lon"], d["lat"], d["lon"]):
+            d["distance_km"] = haversine_km(p["lat"], p["lon"], d["lat"], d["lon"])
+        else:
+            d["distance_km"] = None
     return sorted(docs, key=lambda d: (d["distance_km"] is None, d["distance_km"] or 0))
 
 

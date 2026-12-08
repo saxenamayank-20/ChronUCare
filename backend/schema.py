@@ -1,0 +1,201 @@
+# the database tables, in one place. Alembic compares this with the live database to write migrations
+# (backend/migrations). Change a table here, then: uv run alembic revision --autogenerate -m "what changed"
+# Dates are ISO text ("2026-12-08") and yes/no values are 0/1 integers, the same on SQLite and Postgres.
+from sqlalchemy import (
+    Column,
+    Float,
+    Integer,
+    MetaData,
+    PrimaryKeyConstraint,
+    Table,
+    Text,
+    UniqueConstraint,
+    text,
+)
+
+metadata = MetaData()
+
+NOW = text("CURRENT_TIMESTAMP")
+
+
+def _id() -> Column:
+    return Column("id", Integer, primary_key=True, autoincrement=True)
+
+
+patients = Table(
+    "patients",
+    metadata,
+    _id(),
+    Column("name", Text),
+    Column("phone", Text),
+    Column("email", Text),
+    Column("area", Text),
+    Column("lat", Float),
+    Column("lon", Float),
+    Column("username", Text, unique=True),
+    Column("password_hash", Text),
+    # how much history is shared with a doctor unless the patient changes it per booking
+    Column("default_symptoms_days", Integer, server_default=text("90")),
+    Column("default_docs_days", Integer, server_default=text("180")),
+)
+
+entries = Table(
+    "entries",
+    metadata,
+    _id(),
+    Column("patient_id", Integer),
+    Column("date", Text),
+    Column("raw_text", Text),
+    Column("stool_count", Integer),
+    Column("blood", Integer),
+    Column("pain", Integer),
+    Column("urgency", Integer),
+    Column("fever", Integer),
+    Column("sleep_quality", Integer),
+    Column("mood", Integer),
+    Column("notes", Text),
+    Column("flags", Text),
+    Column("source", Text),
+    Column("confirmed", Integer, server_default=text("1")),
+    Column("extra", Text),
+    UniqueConstraint("patient_id", "date"),  # one entry per day - saving again updates it
+)
+
+doctors = Table(
+    "doctors",
+    metadata,
+    _id(),
+    Column("name", Text),
+    Column("specialty", Text),
+    Column("clinic", Text),
+    Column("area", Text),
+    Column("lat", Float),
+    Column("lon", Float),
+    Column("phone", Text),
+    Column("fee", Integer),
+    Column("username", Text, unique=True),
+    Column("password_hash", Text),
+)
+
+receptionists = Table(
+    "receptionists",
+    metadata,
+    _id(),
+    Column("name", Text),
+    Column("username", Text, unique=True),
+    Column("password_hash", Text),
+    Column("doctor_id", Integer),
+)
+
+slots = Table(
+    "slots",
+    metadata,
+    _id(),
+    Column("doctor_id", Integer),
+    Column("date", Text),
+    Column("time", Text),
+    Column("booked", Integer, server_default=text("0")),
+)
+
+appointments = Table(
+    "appointments",
+    metadata,
+    _id(),
+    Column("patient_id", Integer),
+    Column("doctor_id", Integer),
+    Column("slot_id", Integer),
+    Column("consent_share", Integer),
+    Column("status", Text),
+    Column("created_at", Text, server_default=NOW),
+    Column("share_symptoms_days", Integer, server_default=text("90")),
+    Column("share_docs_days", Integer, server_default=text("0")),
+    Column("reason", Text),
+)
+
+documents = Table(
+    "documents",
+    metadata,
+    _id(),
+    Column("patient_id", Integer),
+    Column("kind", Text),
+    Column("title", Text),
+    Column("doc_date", Text),
+    Column("filename", Text),
+    Column("stored_name", Text),
+    Column("mime", Text),
+    Column("size", Integer),
+    Column("ocr_text", Text),
+    Column("ocr_status", Text),
+    Column("shared", Integer, server_default=text("0")),
+    Column("created_at", Text, server_default=NOW),
+)
+
+appointment_documents = Table(
+    "appointment_documents",
+    metadata,
+    Column("appointment_id", Integer, nullable=False),
+    Column("document_id", Integer, nullable=False, unique=True),
+    PrimaryKeyConstraint("appointment_id", "document_id"),
+)
+
+lab_values = Table(
+    "lab_values",
+    metadata,
+    _id(),
+    Column("patient_id", Integer),
+    Column("document_id", Integer),
+    Column("test", Text),
+    Column("value", Float),
+    Column("date", Text),
+    Column("source", Text),
+    Column("created_at", Text, server_default=NOW),
+)
+
+medicines = Table(
+    "medicines",
+    metadata,
+    _id(),
+    Column("patient_id", Integer),
+    Column("document_id", Integer),
+    Column("name", Text),
+    Column("dose", Text),
+    Column("slots", Text),
+    Column("frequency", Text),
+    Column("weekday", Integer),
+    Column("food", Text),
+    Column("start_date", Text),
+    Column("end_date", Text),
+    Column("active", Integer, server_default=text("1")),
+    Column("created_at", Text, server_default=NOW),
+)
+
+med_logs = Table(
+    "med_logs",
+    metadata,
+    _id(),
+    Column("patient_id", Integer),
+    Column("medicine_id", Integer),
+    Column("slot", Text),
+    Column("date", Text),
+    Column("created_at", Text, server_default=NOW),
+)
+
+activities = Table(
+    "activities",
+    metadata,
+    _id(),
+    Column("patient_id", Integer),
+    Column("date", Text),
+    Column("activity", Text),
+    Column("minutes", Integer),
+    Column("created_at", Text, server_default=NOW),
+)
+
+sessions = Table(
+    "sessions",
+    metadata,
+    Column("token", Text, primary_key=True),
+    Column("role", Text),
+    Column("user_id", Integer),
+    Column("expires_at", Float),
+)
